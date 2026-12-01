@@ -2,10 +2,9 @@ package com.spring.restaurantdishes.service;
 
 import com.spring.restaurantdishes.model.*;
 import com.spring.restaurantdishes.model.vo.*;
-import com.spring.restaurantdishes.model.RequestDetails.DishDetailPage;
-import com.spring.restaurantdishes.model.RequestDetails.DishPage;
+import com.spring.restaurantdishes.model.DTO.DishDetailPage;
+import com.spring.restaurantdishes.model.DTO.DishPage;
 import com.spring.restaurantdishes.model.DataBase.Dish;
-import com.spring.restaurantdishes.model.DataBase.review;
 
 import java.util.List;
 

@@ -3,7 +3,7 @@ package com.spring.restaurantdishes.service;
 import com.spring.restaurantdishes.model.vo.AiDraft;
 import com.spring.restaurantdishes.model.vo.AiRecommendResult;
 import com.spring.restaurantdishes.model.vo.AiSummary;
-import com.spring.restaurantdishes.model.RequestDetails.AiDraftRequest;
+import com.spring.restaurantdishes.model.DTO.AiDraftRequest;
 import com.spring.restaurantdishes.model.Result;
 
 public interface AiService {

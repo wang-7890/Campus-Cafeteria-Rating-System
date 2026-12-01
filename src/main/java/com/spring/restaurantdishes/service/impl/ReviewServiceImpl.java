@@ -1,14 +1,13 @@
 package com.spring.restaurantdishes.service.impl;
 
-import com.mybatisflex.core.paginate.Page;
 import com.mybatisflex.core.query.QueryWrapper;
 import com.spring.restaurantdishes.Mapper.DishMapper;
 import com.spring.restaurantdishes.Mapper.ReviewMapper;
 import com.spring.restaurantdishes.model.vo.MyReviewItem;
 import com.spring.restaurantdishes.model.PageBean;
-import com.spring.restaurantdishes.model.RequestDetails.MyReviewsRequest;
-import com.spring.restaurantdishes.model.RequestDetails.ReviewRequest;
-import com.spring.restaurantdishes.model.RequestDetails.UpdateReviewRequest;
+import com.spring.restaurantdishes.model.DTO.MyReviewsRequest;
+import com.spring.restaurantdishes.model.DTO.ReviewRequest;
+import com.spring.restaurantdishes.model.DTO.UpdateReviewRequest;
 import com.spring.restaurantdishes.model.Result;
 import com.spring.restaurantdishes.model.DataBase.Dish;
 import com.spring.restaurantdishes.model.DataBase.review;

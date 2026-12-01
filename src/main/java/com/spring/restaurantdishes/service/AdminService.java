@@ -1,8 +1,8 @@
 package com.spring.restaurantdishes.service;
 
 import com.spring.restaurantdishes.model.PageBean;
-import com.spring.restaurantdishes.model.RequestDetails.AdminAddDish;
-import com.spring.restaurantdishes.model.RequestDetails.AdminGetDishes;
+import com.spring.restaurantdishes.model.DTO.AdminAddDish;
+import com.spring.restaurantdishes.model.DTO.AdminGetDishes;
 import com.spring.restaurantdishes.model.Result;
 import com.spring.restaurantdishes.model.DataBase.Dish;
 

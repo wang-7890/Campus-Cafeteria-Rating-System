@@ -2,9 +2,9 @@ package com.spring.restaurantdishes.controller;
 
 import com.spring.restaurantdishes.model.vo.MyReviewItem;
 import com.spring.restaurantdishes.model.PageBean;
-import com.spring.restaurantdishes.model.RequestDetails.MyReviewsRequest;
-import com.spring.restaurantdishes.model.RequestDetails.ReviewRequest;
-import com.spring.restaurantdishes.model.RequestDetails.UpdateReviewRequest;
+import com.spring.restaurantdishes.model.DTO.MyReviewsRequest;
+import com.spring.restaurantdishes.model.DTO.ReviewRequest;
+import com.spring.restaurantdishes.model.DTO.UpdateReviewRequest;
 import com.spring.restaurantdishes.model.Result;
 import com.spring.restaurantdishes.service.ReviewService;
 import com.spring.restaurantdishes.utils.threadLocalUtils;

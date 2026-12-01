@@ -1,4 +1,4 @@
-package com.spring.restaurantdishes.model.RequestDetails;
+package com.spring.restaurantdishes.model.DTO;
 
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
