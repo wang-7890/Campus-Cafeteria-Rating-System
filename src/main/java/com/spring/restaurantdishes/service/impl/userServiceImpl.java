@@ -7,7 +7,8 @@ import com.spring.restaurantdishes.Mapper.userMapper;
 import com.spring.restaurantdishes.config.BCryptConfig;
 import com.spring.restaurantdishes.model.Result;
 import com.spring.restaurantdishes.model.DataBase.user;
-import com.spring.restaurantdishes.model.vo.UserInfo;
+import com.spring.restaurantdishes.model.enums.userStatus;
+import com.spring.restaurantdishes.model.vo.RegisterVo;
 import com.spring.restaurantdishes.service.userService;
 import com.spring.restaurantdishes.utils.JwtUtil;
 import com.spring.restaurantdishes.utils.threadLocalUtils;
@@ -16,6 +17,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
+import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -30,57 +32,66 @@ public class userServiceImpl implements userService {
     private ObjectMapper objectMapper;
     @Autowired
     private StringRedisTemplate redisTemplate;
+
     @Override
-    public Result register(String username,String password,String nickname) {
+    public Result register(String username, String password, String nickname) {
         QueryWrapper queryWrapper = QueryWrapper.create().where(user::getUsername).eq(username);
         user existingUser = userMapper.selectOneByQuery(queryWrapper);
-        if(existingUser!=null){
+        if (existingUser != null) {
             return Result.error(409, "用户名已存在");
-        }
-        else {
+        } else {
             String pwd = bCryptConfig.passwordEncoder().encode(password);
             user newUser = new user();
             newUser.setUsername(username.strip());
             newUser.setPassword(pwd);
             newUser.setRole("USER");
             newUser.setNickname(nickname);
-            newUser.setStatus(1);
+            newUser.setStatus(userStatus.ENABLED);
             userMapper.insert(newUser);
             return Result.successMessage("注册成功");
         }
     }
 
     @Override
-    public Map<String, Object> login(user user) {
+    public RegisterVo login(user user) {
+        // 记录最近登录时间（管理端用户分页返回 lastLoginAt）
+        user loginTimeUpdate = new user();
+        loginTimeUpdate.setId(user.getId());
+        loginTimeUpdate.setLastLoginAt(LocalDateTime.now());
+        userMapper.update(loginTimeUpdate);
+
         String jti = UUID.randomUUID().toString();
-        String token = JwtUtil.genToken(user.getId(),user.getRole(),jti);
-        Map<String,Object> session = new HashMap<>();
-        session.put("userId",user.getId());
-        session.put("role",user.getRole());
-        try{
+        String token = JwtUtil.genToken(user.getId(), user.getRole(), jti);
+        Map<String, Object> session = new HashMap<>();
+        session.put("userId", user.getId());
+        session.put("role", user.getRole());
+        try {
             redisTemplate.opsForValue().set("canteen:session:" + jti, objectMapper.writeValueAsString(session),
                     Duration.ofHours(2));
-        } catch (JsonProcessingException exception){
+        } catch (JsonProcessingException exception) {
             throw new IllegalStateException("登录会话保存失败", exception);
         }
-        UserInfo safeUser = new UserInfo();
-        safeUser.setId(user.getId());
-        safeUser.setUsername(user.getUsername());
-        safeUser.setNickname(user.getNickname());
-        safeUser.setRole(user.getRole());
-
-        Map<String, Object> data = new HashMap<>();
-        data.put("token", token);
-        data.put("tokenType", "Bearer");
-        data.put("expiresIn", 7200);
-        data.put("userInfo", safeUser);
-        return data;
+        RegisterVo registerVo = new RegisterVo();
+        RegisterVo.userInfo userInfo = new RegisterVo.userInfo();
+        userInfo.setId(user.getId());
+        userInfo.setUsername(user.getUsername());
+        userInfo.setNickname(user.getNickname());
+        userInfo.setRole(user.getRole());
+        registerVo.setToken(token);
+        return registerVo;
     }
 
     @Override
     public void logout() {
-        Map<String,Object> map = threadLocalUtils.get();
+        Map<String, Object> map = threadLocalUtils.get();
         String jti = (String) map.get("jti");
         redisTemplate.delete("canteen:session:" + jti);
+    }
+
+    @Override
+    public Result<RegisterVo.userInfo> getDetail(Long userId) {
+        QueryWrapper queryWrapper = QueryWrapper.create().where(user::getId).eq(userId);
+        RegisterVo.userInfo userInfo = userMapper.selectOneByQueryAs(queryWrapper,RegisterVo.userInfo.class);
+        return Result.success(userInfo);
     }
 }

@@ -19,11 +19,12 @@ import java.util.List;
 @RestControllerAdvice
 public class GlobalExceptionHandler {
     @ExceptionHandler(MethodArgumentNotValidException.class)
-    public ResponseEntity<Result<Void>> handValidation(MethodArgumentNotValidException exception){
+    public ResponseEntity<Result<Void>> handValidation(MethodArgumentNotValidException exception) {
         FieldError fieldError = exception.getBindingResult().getFieldError();
         String message = fieldError == null ? "参数错误或参数校验失败" : fieldError.getField() + ": " + fieldError.getDefaultMessage();
-        return ResponseEntity.status(400).body(Result.error(400,message));
+        return ResponseEntity.status(400).body(Result.error(400, message));
     }
+
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<Result<Void>> handleUnreadableJson() {
         return ResponseEntity
@@ -40,7 +41,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(HandlerMethodValidationException.class)
     public ResponseEntity<Result<Void>> handleMethodValidation(HandlerMethodValidationException exception) {
-        List<ParameterValidationResult> results = exception.getAllValidationResults();
+        List<ParameterValidationResult> results = exception.getParameterValidationResults();
         if (results.isEmpty() || results.get(0).getResolvableErrors().isEmpty()) {
             return badRequest("参数错误或参数校验失败");
         }
@@ -61,6 +62,7 @@ public class GlobalExceptionHandler {
                 .status(400)
                 .body(Result.error(400, message));
     }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<Result<Void>> handleException(Exception exception) {
         log.error("服务器内部错误", exception);
@@ -69,10 +71,15 @@ public class GlobalExceptionHandler {
                 .status(500)
                 .body(Result.error(500, "服务器内部错误"));
     }
+
     @ExceptionHandler(AiServiceException.class)
-    public ResponseEntity<Result<Void>> handleAiService(AiServiceException e){
+    public ResponseEntity<Result<Void>> handleAiService(AiServiceException e) {
         log.error("AI 服务调用失败", e);
         return ResponseEntity.status(500).body(Result.error(500, "AI 服务暂时不可用，请稍后重试"));
     }
 
+    @ExceptionHandler(BizException.class)
+    public ResponseEntity<Result<Void>> exceptionHandler(BizException e) {
+        return ResponseEntity.status(e.getCode()).body(Result.error(e.getCode(), e.getMessage()));
+    }
 }

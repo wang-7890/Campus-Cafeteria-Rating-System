@@ -4,8 +4,11 @@ import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.mybatisflex.annotation.Id;
 import com.mybatisflex.annotation.KeyType;
 import com.mybatisflex.annotation.Table;
+import com.spring.restaurantdishes.model.enums.userStatus;
 import lombok.Data;
 import lombok.ToString;
+
+import java.time.LocalDateTime;
 
 /**
  * user 表实体。
@@ -17,11 +20,16 @@ public class user {
     private Long id;
     private String username;
     private String nickname;
+    /** USER-学生 / CANTEEN-食堂工作人员 / ADMIN-管理员 */
     private String role;
 
     @JsonIgnore
     @ToString.Exclude
     private String password;
 
-    private Integer status;
+    /** ENABLED-启用 / DISABLED-禁用（禁用后不能登录，已有会话失效） */
+    private userStatus status;
+
+    /** 最近一次登录时间 */
+    private LocalDateTime lastLoginAt;
 }
