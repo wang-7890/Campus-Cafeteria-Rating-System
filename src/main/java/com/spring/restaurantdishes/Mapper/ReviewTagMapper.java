@@ -17,7 +17,7 @@ public interface ReviewTagMapper extends BaseMapper<ReviewTag> {
      * 菜品的高频评价标签（接口文档 2.5.1，最多 5 个）：
      * 聚合该菜全部 VISIBLE 评价的标签，按频次倒序取前 5。
      */
-    @Select("SELECT t.tag FROM review_tag t JOIN review r ON r.id = t.review_id " +
+    @Select("SELECT t.tag FROM review_tag t JOIN Review r ON r.id = t.review_id " +
             "WHERE r.dish_id = #{dishId} AND r.status = 'VISIBLE' " +
             "GROUP BY t.tag ORDER BY COUNT(*) DESC LIMIT 5")
     List<String> selectCommonTags(@Param("dishId") Long dishId);

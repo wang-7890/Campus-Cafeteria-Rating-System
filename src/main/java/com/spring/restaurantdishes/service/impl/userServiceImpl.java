@@ -6,8 +6,8 @@ import com.mybatisflex.core.query.QueryWrapper;
 import com.spring.restaurantdishes.Mapper.userMapper;
 import com.spring.restaurantdishes.config.BCryptConfig;
 import com.spring.restaurantdishes.exception.BizException;
+import com.spring.restaurantdishes.model.DataBase.User;
 import com.spring.restaurantdishes.model.Result;
-import com.spring.restaurantdishes.model.DataBase.user;
 import com.spring.restaurantdishes.model.enums.userStatus;
 import com.spring.restaurantdishes.model.vo.RegisterVo;
 import com.spring.restaurantdishes.service.userService;
@@ -36,13 +36,13 @@ public class userServiceImpl implements userService {
 
     @Override
     public Result register(String username, String password, String nickname) {
-        QueryWrapper queryWrapper = QueryWrapper.create().where(user::getUsername).eq(username);
-        user existingUser = userMapper.selectOneByQuery(queryWrapper);
+        QueryWrapper queryWrapper = QueryWrapper.create().where(User::getUsername).eq(username);
+        User existingUser = userMapper.selectOneByQuery(queryWrapper);
         if (existingUser != null) {
             throw new BizException("用户名已存在", 409);
         }
         String pwd = bCryptConfig.passwordEncoder().encode(password);
-        user newUser = new user();
+        User newUser = new User();
         newUser.setUsername(username.strip());
         newUser.setPassword(pwd);
         newUser.setRole("USER");
@@ -53,9 +53,9 @@ public class userServiceImpl implements userService {
     }
 
     @Override
-    public RegisterVo login(user user) {
+    public RegisterVo login(User user) {
         // 记录最近登录时间（管理端用户分页返回 lastLoginAt）
-        user loginTimeUpdate = new user();
+        User loginTimeUpdate = new User();
         loginTimeUpdate.setId(user.getId());
         loginTimeUpdate.setLastLoginAt(LocalDateTime.now());
         userMapper.update(loginTimeUpdate);
@@ -90,7 +90,7 @@ public class userServiceImpl implements userService {
 
     @Override
     public Result<RegisterVo.userInfo> getDetail(Long userId) {
-        QueryWrapper queryWrapper = QueryWrapper.create().where(user::getId).eq(userId);
+        QueryWrapper queryWrapper = QueryWrapper.create().where(User::getId).eq(userId);
         RegisterVo.userInfo userInfo = userMapper.selectOneByQueryAs(queryWrapper,RegisterVo.userInfo.class);
         return Result.success(userInfo);
     }

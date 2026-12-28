@@ -8,12 +8,11 @@ import com.spring.restaurantdishes.Mapper.*;
 import com.spring.restaurantdishes.exception.BizException;
 import com.spring.restaurantdishes.model.*;
 import com.spring.restaurantdishes.model.DataBase.DishSupply;
-import com.spring.restaurantdishes.model.DataBase.review;
+import com.spring.restaurantdishes.model.DataBase.Review;
 import com.spring.restaurantdishes.model.vo.*;
 import com.spring.restaurantdishes.model.DTO.DishDetailPage;
 import com.spring.restaurantdishes.model.DataBase.Dish;
 import com.spring.restaurantdishes.model.DataBase.ReviewReply;
-import com.spring.restaurantdishes.model.DataBase.ReviewTag;
 import com.spring.restaurantdishes.model.DTO.DishPage;
 import com.spring.restaurantdishes.model.enums.reviewStatus;
 import com.spring.restaurantdishes.service.DishService;
@@ -200,7 +199,7 @@ public class DishServiceImpl implements DishService {
 
     @Override
     public Result<ReviewExtensionInfo> extraReviewInfo(Long reviewId) {
-        review review = reviewMapper.selectOneById(reviewId);
+        Review review = reviewMapper.selectOneById(reviewId);
         if (review == null) {
             throw new BizException("评价不存在", 404);
         }

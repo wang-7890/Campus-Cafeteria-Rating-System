@@ -71,7 +71,7 @@ public class reviewHandlingServiceImpl implements reviewHandlingService {
         }
 
         // 只能举报当前公开且未删除的评价（HIDDEN 也返回 404，不暴露隐藏状态）
-        review review = reviewMapper.selectOneById(reviewId);
+        Review review = reviewMapper.selectOneById(reviewId);
         if (review == null || review.getStatus() != reviewStatus.VISIBLE) {
             throw new BizException("评价不存在", 404);
         }
@@ -95,9 +95,9 @@ public class reviewHandlingServiceImpl implements reviewHandlingService {
             reviewReportMapper.insert(report);
 
             // 向全部管理员生成内部待办（举报人身份不对外展示，不向被举报人发通知）
-            List<user> admins = userMapper.selectListByQuery(
-                    QueryWrapper.create().where(user::getRole).eq("ADMIN"));
-            for (user admin : admins) {
+            List<User> admins = userMapper.selectListByQuery(
+                    QueryWrapper.create().where(User::getRole).eq("ADMIN"));
+            for (User admin : admins) {
                 Notification notice = new Notification();
                 notice.setRecipientId(admin.getId());
                 notice.setType("REVIEW_AUDIT");
@@ -113,7 +113,7 @@ public class reviewHandlingServiceImpl implements reviewHandlingService {
 
     @Override
     public Result<List<ReviewReplyItem>> getReplies(Long reviewId) {
-        review review = reviewMapper.selectOneById(reviewId);
+        Review review = reviewMapper.selectOneById(reviewId);
         if (review == null) {
             throw new BizException("评价不存在", 404);
         }
@@ -136,7 +136,7 @@ public class reviewHandlingServiceImpl implements reviewHandlingService {
         if (content.length() < 2) {
             throw new BizException("content: 回复内容去首尾空格后需为2～500个字符", 400);
         }
-        review review = reviewMapper.selectOneById(reviewId);
+        Review review = reviewMapper.selectOneById(reviewId);
         if (review == null || review.getStatus() != reviewStatus.VISIBLE) {
             throw new BizException("评价不存在", 404);
         }
@@ -221,7 +221,7 @@ public class reviewHandlingServiceImpl implements reviewHandlingService {
      */
     @Override
     public Void audit(Long reviewId, Long adminId, AuditReviewRequest request) {
-        review target = reviewMapper.selectOneById(reviewId);
+        Review target = reviewMapper.selectOneById(reviewId);
         if (target == null) {
             throw new BizException("评价不存在", 404);
         }
@@ -248,12 +248,12 @@ public class reviewHandlingServiceImpl implements reviewHandlingService {
 
         TransactionTemplate transactionTemplate = new TransactionTemplate(transactionManager);
         transactionTemplate.executeWithoutResult(status -> {
-            review update = new review();
+            Review update = new Review();
             update.setStatus(targetStatus);
             update.setAuditMessage(reason);
             int rows = reviewMapper.updateByQuery(update, QueryWrapper.create()
-                    .where(review::getId).eq(reviewId)
-                    .and(review::getStatus).eq(expectedStatus));
+                    .where(Review::getId).eq(reviewId)
+                    .and(Review::getStatus).eq(expectedStatus));
             if (rows == 0) {
                 throw new BizException(hide ? "该评价已被隐藏" : "该评价已是公开状态", 409);
             }
@@ -271,7 +271,7 @@ public class reviewHandlingServiceImpl implements reviewHandlingService {
             // 隐藏/恢复都重算菜品统计（只聚合 VISIBLE，方向自动正确）
             dishMapper.recomputeReviewStats(target.getDishId());
 
-            user admin = userMapper.selectOneById(adminId);
+            User admin = userMapper.selectOneById(adminId);
             AuditLog auditLog = new AuditLog();
             auditLog.setOperatorId(adminId);
             auditLog.setOperatorNickname(admin == null ? "" : admin.getNickname());

@@ -8,11 +8,11 @@ import com.spring.restaurantdishes.Mapper.ReviewMapper;
 import com.spring.restaurantdishes.exception.AiServiceException;
 import com.spring.restaurantdishes.exception.BizException;
 import com.spring.restaurantdishes.model.*;
+import com.spring.restaurantdishes.model.DataBase.Review;
 import com.spring.restaurantdishes.model.vo.*;
 import com.spring.restaurantdishes.model.ai.*;
 import com.spring.restaurantdishes.model.DTO.AiDraftRequest;
 import com.spring.restaurantdishes.model.DataBase.Dish;
-import com.spring.restaurantdishes.model.DataBase.review;
 import com.spring.restaurantdishes.service.AiService;
 import com.spring.restaurantdishes.service.DishService;
 import dev.langchain4j.data.message.SystemMessage;
@@ -109,15 +109,15 @@ public class AiServiceImpl implements AiService {
         if(dish == null){
             throw new BizException("菜品不存在或已下架", 404);
         }
-        QueryWrapper wrapper = QueryWrapper.create().where(review::getDishId).eq(id).orderBy(review::getCreatedAt,false).limit(50);
-        List<review> reviewList = reviewMapper.selectListByQueryAs(wrapper, review.class);
+        QueryWrapper wrapper = QueryWrapper.create().where(Review::getDishId).eq(id).orderBy(Review::getCreatedAt,false).limit(50);
+        List<Review> reviewList = reviewMapper.selectListByQueryAs(wrapper, Review.class);
         if (reviewList == null || reviewList.isEmpty()) {
             throw new BizException("该菜品暂无评价，无法生成总结", 404);
         }
         StringBuilder sb = new StringBuilder();
         sb.append("以下是\"").append(dish.getName()).append("\"的 ")
                 .append(reviewList.size()).append(" 条真实学生评价（格式：评分|内容）：\n");
-        for (review r : reviewList) {
+        for (Review r : reviewList) {
             sb.append(r.getRating()).append("|")
                     .append(r.getContent().replaceAll("[\\r\\n]+", " "))   // 换行压平，保持一行一条
                     .append("\n");
@@ -180,12 +180,12 @@ public class AiServiceImpl implements AiService {
         });
 
         // 该用户最近评价记录：拼"我的口味"素材用
-        List<review> myReviews = reviewMapper.selectListByQueryAs(
+        List<Review> myReviews = reviewMapper.selectListByQueryAs(
                 QueryWrapper.create()
-                        .where(review::getUserId).eq(id)
-                        .orderBy(review::getCreatedAt, false)
+                        .where(Review::getUserId).eq(id)
+                        .orderBy(Review::getCreatedAt, false)
                         .limit(10),
-                review.class);
+                Review.class);
 
         // 拼提示词：历史口味 + 候选列表（模型只能从候选里选）
         StringBuilder sb = new StringBuilder();
@@ -193,7 +193,7 @@ public class AiServiceImpl implements AiService {
             sb.append("新用户，无历史评价。\n");
         } else {
             sb.append("我的历史评价：\n");
-            for (review r : myReviews) {
+            for (Review r : myReviews) {
                 DishListItem item = candidates.get(r.getDishId());
                 String name = item != null ? item.getName() : "未知菜品";
                 String content = r.getContent().replaceAll("[\\r\\n]+", " ");

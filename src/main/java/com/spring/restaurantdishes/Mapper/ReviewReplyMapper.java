@@ -11,7 +11,7 @@ import java.util.List;
 public interface ReviewReplyMapper extends BaseMapper<ReviewReply> {
     @Select("SELECT r.id,r.review_id AS reviewId,r.content,u.nickname AS replierNickname," +
             "r.replier_role AS role,DATE_FORMAT(r.created_at,'%Y-%m-%d %H:%i:%s') AS createdAt" +
-            "FROM review_reply r JOIN `user` u ON u.id = r.reply_id" +
+            "FROM review_reply r JOIN `User` u ON u.id = r.reply_id" +
             "WHERE r.review_id = #{reviewId}" +
             "ORDER BY r.created_at ASC,r.id ASC")
     List<ReviewReplyItem> selectReplies(@Param("reviewId") Long reviewId);

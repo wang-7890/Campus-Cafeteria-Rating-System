@@ -7,9 +7,7 @@ import com.spring.restaurantdishes.Mapper.ReviewReplyMapper;
 import com.spring.restaurantdishes.Mapper.ReviewReportMapper;
 import com.spring.restaurantdishes.Mapper.ReviewTagMapper;
 import com.spring.restaurantdishes.exception.BizException;
-import com.spring.restaurantdishes.model.DataBase.ReviewReply;
-import com.spring.restaurantdishes.model.DataBase.ReviewReport;
-import com.spring.restaurantdishes.model.DataBase.ReviewTag;
+import com.spring.restaurantdishes.model.DataBase.*;
 import com.spring.restaurantdishes.model.enums.reviewStatus;
 import com.spring.restaurantdishes.model.vo.MyReviewExtensionInfo;
 import com.spring.restaurantdishes.model.vo.MyReviewItem;
@@ -18,8 +16,7 @@ import com.spring.restaurantdishes.model.DTO.MyReviewsRequest;
 import com.spring.restaurantdishes.model.DTO.ReviewRequest;
 import com.spring.restaurantdishes.model.DTO.UpdateReviewRequest;
 import com.spring.restaurantdishes.model.Result;
-import com.spring.restaurantdishes.model.DataBase.Dish;
-import com.spring.restaurantdishes.model.DataBase.review;
+import com.spring.restaurantdishes.model.DataBase.Review;
 import com.spring.restaurantdishes.service.ReviewService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -30,7 +27,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -69,7 +65,7 @@ public class ReviewServiceImpl implements ReviewService {
 
     @Override
     public Result<Void> update(Long userId, Long reviewId, UpdateReviewRequest request) {
-        review re = reviewMapper.selectOneById(reviewId);
+        Review re = reviewMapper.selectOneById(reviewId);
         if (re == null) {
             throw new BizException("评价不存在", 404);
         }
@@ -118,7 +114,7 @@ public class ReviewServiceImpl implements ReviewService {
 
     @Override
     public Result<Void> deleteComment(Long reviewId, Long userId, String role) {
-        review re = reviewMapper.selectOneById(reviewId);
+        Review re = reviewMapper.selectOneById(reviewId);
         if (re == null) {
             throw new BizException("评价不存在", 404);
         }
@@ -178,7 +174,7 @@ public class ReviewServiceImpl implements ReviewService {
                 throw new BizException(DUPLICATE_REVIEW_MESSAGE, 409);
             }
 
-            review newReview = new review();
+            Review newReview = new Review();
             newReview.setDishId(dish.getId());
             newReview.setUserId(userId);
             newReview.setRating(request.getRating());
@@ -199,7 +195,7 @@ public class ReviewServiceImpl implements ReviewService {
         return Result.success(result);
     }
 
-    private Result<Void> getResult(Long reviewId, review re) {
+    private Result<Void> getResult(Long reviewId, Review re) {
         TransactionTemplate transactionTemplate = new TransactionTemplate(transactionManager);
         return transactionTemplate.execute(status -> {
             // 锁定菜品行，防止并发删除时统计互相覆盖（菜品已下架不影响删除）
@@ -237,8 +233,8 @@ public class ReviewServiceImpl implements ReviewService {
 
     private long countReviewed(Long dishId, Long userId) {
         QueryWrapper wrapper = QueryWrapper.create()
-                .where(review::getDishId).eq(dishId)
-                .and(review::getUserId).eq(userId);
+                .where(Review::getDishId).eq(dishId)
+                .and(Review::getUserId).eq(userId);
         return reviewMapper.selectCountByQuery(wrapper);
     }
 
@@ -247,7 +243,7 @@ public class ReviewServiceImpl implements ReviewService {
      */
     @Override
     public Result<MyReviewExtensionInfo> myReviewExtension(Long reviewId, Long userId) {
-        review re = reviewMapper.selectOneById(reviewId);
+        Review re = reviewMapper.selectOneById(reviewId);
         if (re == null) {
             throw new BizException("评价不存在", 404);
         }

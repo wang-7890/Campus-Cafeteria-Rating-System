@@ -7,7 +7,7 @@ import com.spring.restaurantdishes.exception.BizException;
 import com.spring.restaurantdishes.model.DTO.LoginRequest;
 import com.spring.restaurantdishes.model.DTO.RegisterRequest;
 import com.spring.restaurantdishes.model.Result;
-import com.spring.restaurantdishes.model.DataBase.user;
+import com.spring.restaurantdishes.model.DataBase.User;
 import com.spring.restaurantdishes.model.enums.userStatus;
 import com.spring.restaurantdishes.model.vo.RegisterVo;
 import com.spring.restaurantdishes.service.userService;
@@ -38,8 +38,8 @@ public class userController {
 
     @PostMapping("/auth/login")
     public Result<RegisterVo> login(@Validated @RequestBody LoginRequest request) {
-        QueryWrapper queryWrapper = QueryWrapper.create().where(user::getUsername).eq(request.getUsername());
-        user account = usermapper.selectOneByQuery(queryWrapper);
+        QueryWrapper queryWrapper = QueryWrapper.create().where(User::getUsername).eq(request.getUsername());
+        User account = usermapper.selectOneByQuery(queryWrapper);
         if (account == null || !bCryptConfig.matches(request.getPassword(), account.getPassword())) {
             throw new BizException("用户名或密码错误", 400);
         }

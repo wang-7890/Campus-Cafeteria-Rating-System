@@ -18,8 +18,8 @@ public interface DishMapper extends BaseMapper<Dish> {
      * 无评价时 COALESCE 归 0，删除最后一条可见评价后统计正确回 0。
      */
     @Update("UPDATE dish d " +
-            "SET avg_rating = COALESCE((SELECT ROUND(AVG(r.rating), 1) FROM review r WHERE r.dish_id = #{dishId} AND r.status = 'VISIBLE'), 0.0), " +
-            "    review_count = (SELECT COUNT(*) FROM review r WHERE r.dish_id = #{dishId} AND r.status = 'VISIBLE') " +
+            "SET avg_rating = COALESCE((SELECT ROUND(AVG(r.rating), 1) FROM Review r WHERE r.dish_id = #{dishId} AND r.status = 'VISIBLE'), 0.0), " +
+            "    review_count = (SELECT COUNT(*) FROM Review r WHERE r.dish_id = #{dishId} AND r.status = 'VISIBLE') " +
             "WHERE d.id = #{dishId}")
     int recomputeReviewStats(@Param("dishId") Long dishId);
 
@@ -27,7 +27,7 @@ public interface DishMapper extends BaseMapper<Dish> {
             "d.category, d.price, d.image_url AS imageUrl, " +
             "d.avg_rating AS avgRating, d.review_count AS reviewCount " +
             "FROM dish d " +
-            "JOIN review r ON r.dish_id = d.id " +
+            "JOIN Review r ON r.dish_id = d.id " +
             "WHERE r.user_id = #{userId} AND d.status = 1 " +
             "ORDER BY r.created_at DESC " +
             "LIMIT 10")

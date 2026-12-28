@@ -2,12 +2,10 @@ package com.spring.restaurantdishes.Mapper;
 
 import com.mybatisflex.core.BaseMapper;
 import com.spring.restaurantdishes.model.vo.AdminReviewItem;
-import com.spring.restaurantdishes.model.vo.DishExtensionInfo;
 import com.spring.restaurantdishes.model.vo.MyReviewItem;
 import com.spring.restaurantdishes.model.vo.ReviewItem;
-import com.spring.restaurantdishes.model.DataBase.review;
+import com.spring.restaurantdishes.model.DataBase.Review;
 
-import dev.langchain4j.agent.tool.P;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
@@ -17,13 +15,13 @@ import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 @Mapper
-public interface ReviewMapper extends BaseMapper<review> {
+public interface ReviewMapper extends BaseMapper<Review> {
 
     /**
      * 公开评价总数（接口文档 4.4）：只统计 VISIBLE；tag 非空时只统计带该标签的评价
      */
     @Select("<script>" +
-            "SELECT COUNT(*) FROM review r " +
+            "SELECT COUNT(*) FROM Review r " +
             "WHERE r.dish_id = #{dishId} AND r.status = 'VISIBLE' " +
             "<if test='tag != null'>AND EXISTS (SELECT 1 FROM review_tag t WHERE t.review_id = r.id AND t.tag = #{tag})</if> " +
             "</script>")
@@ -37,7 +35,7 @@ public interface ReviewMapper extends BaseMapper<review> {
             "SELECT r.id, r.dish_id AS dishId, r.user_id AS userId, u.nickname, r.rating, r.content, " +
             "TO_CHAR(r.created_at, 'YYYY-MM-DD HH24:MI:SS') AS createdAt, " +
             "TO_CHAR(r.updated_at, 'YYYY-MM-DD HH24:MI:SS') AS updatedAt " +
-            "FROM review r JOIN \"user\" u ON u.id = r.user_id " +
+            "FROM Review r JOIN \"User\" u ON u.id = r.user_id " +
             "WHERE r.dish_id = #{dishId} AND r.status = 'VISIBLE' " +
             "<if test='tag != null'>AND EXISTS (SELECT 1 FROM review_tag t WHERE t.review_id = r.id AND t.tag = #{tag})</if> " +
             "<choose>" +
@@ -50,7 +48,7 @@ public interface ReviewMapper extends BaseMapper<review> {
                                      @Param("dimension") String dimension,
                                      @Param("offset") int offset, @Param("size") int size);
 
-    @Update("UPDATE review SET rating = #{rating}, content = #{content}, " +
+    @Update("UPDATE Review SET rating = #{rating}, content = #{content}, " +
             "taste_rating = #{tasteRating}, portion_rating = #{portionRating}, value_rating = #{valueRating} " +
             "WHERE id = #{reviewId}")
     int updateReview(@Param("reviewId") Long reviewId,
@@ -59,15 +57,15 @@ public interface ReviewMapper extends BaseMapper<review> {
                      @Param("tasteRating") Integer tasteRating,
                      @Param("portionRating") Integer portionRating,
                      @Param("valueRating") Integer valueRating);
-    @Select("SELECT COUNT(*) FROM review WHERE user_id = #{userId}")
+    @Select("SELECT COUNT(*) FROM Review WHERE user_id = #{userId}")
     long countByUserId(@Param("userId") Long userId);
 
     @Select("SELECT r.id, r.dish_id AS dishId, r.user_id AS userId, usr.nickname, " +
             "d.name AS dishName, d.canteen_name AS canteenName, r.rating, r.content, " +
             "TO_CHAR(r.created_at, 'YYYY-MM-DD HH24:MI:SS') AS createdAt, " +
             "TO_CHAR(r.updated_at, 'YYYY-MM-DD HH24:MI:SS') AS updatedAt " +
-            "FROM review r " +
-            "JOIN \"user\" usr ON usr.id = r.user_id " +
+            "FROM Review r " +
+            "JOIN \"User\" usr ON usr.id = r.user_id " +
             "JOIN dish d ON d.id = r.dish_id " +
             "WHERE r.user_id = #{userId} " +
             "ORDER BY r.created_at DESC, r.id DESC " +
@@ -77,7 +75,7 @@ public interface ReviewMapper extends BaseMapper<review> {
                                        @Param("size") int size);
     @Select("SELECT COALESCE(AVG(taste_rating), 0) AS tasteAvg, COALESCE(AVG(portion_rating), 0) AS portionAvg, " +
             "COALESCE(AVG(value_rating), 0) AS valueAvg " +
-            "FROM review WHERE dish_id = #{dishId} AND status = 'VISIBLE'")
+            "FROM Review WHERE dish_id = #{dishId} AND status = 'VISIBLE'")
     Map<String,BigDecimal> calculateAvg(@Param("dishId") Long dishId);
 
     /**
@@ -85,7 +83,7 @@ public interface ReviewMapper extends BaseMapper<review> {
      * 日期用范围条件（endDate 含当天），保持 created_at 索引可用。
      */
     @Select("<script>" +
-            "SELECT COUNT(*) FROM review r JOIN dish d ON d.id = r.dish_id " +
+            "SELECT COUNT(*) FROM Review r JOIN dish d ON d.id = r.dish_id " +
             "WHERE 1=1 " +
             "<if test='keyword != null'>AND (r.content LIKE CONCAT('%', #{keyword}, '%') OR d.name LIKE CONCAT('%', #{keyword}, '%'))</if> " +
             "<if test='status != null'>AND r.status = #{status}</if> " +
@@ -109,7 +107,7 @@ public interface ReviewMapper extends BaseMapper<review> {
             "DATE_FORMAT(r.created_at, '%Y-%m-%d %H:%i:%s') AS createdAt, " +
             "(SELECT COUNT(*) FROM review_report rp WHERE rp.review_id = r.id) AS reportCount, " +
             "(SELECT COUNT(*) FROM review_report rp WHERE rp.review_id = r.id AND rp.status = 'PENDING') AS pendingReportCount " +
-            "FROM review r JOIN dish d ON d.id = r.dish_id JOIN `user` u ON u.id = r.user_id " +
+            "FROM Review r JOIN dish d ON d.id = r.dish_id JOIN `User` u ON u.id = r.user_id " +
             "WHERE 1=1 " +
             "<if test='keyword != null'>AND (r.content LIKE CONCAT('%', #{keyword}, '%') OR d.name LIKE CONCAT('%', #{keyword}, '%'))</if> " +
             "<if test='status != null'>AND r.status = #{status}</if> " +

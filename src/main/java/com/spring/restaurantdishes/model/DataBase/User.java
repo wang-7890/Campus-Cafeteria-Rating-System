@@ -11,11 +11,11 @@ import lombok.ToString;
 import java.time.LocalDateTime;
 
 /**
- * user 表实体。
+ * User 表实体。
  */
 @Data
-@Table("user")
-public class user {
+@Table("User")
+public class User {
     @Id(keyType = KeyType.Auto)
     private Long id;
     private String username;
