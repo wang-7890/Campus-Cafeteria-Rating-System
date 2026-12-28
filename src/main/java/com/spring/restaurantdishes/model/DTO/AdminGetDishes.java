@@ -3,6 +3,7 @@ package com.spring.restaurantdishes.model.DTO;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import lombok.Data;
 
 @Data
@@ -18,4 +19,9 @@ public class AdminGetDishes {
     private String canteenName;
     private String category;
     private Integer status;
+    /** 按窗口 ID 筛选（接口文档 6.1 新增） */
+    private Long windowId;
+    /** 按供应状态筛选（接口文档 6.1 新增），无记录视为 AVAILABLE */
+    @Pattern(regexp = "AVAILABLE|SOLD_OUT", message = "供应状态只支持AVAILABLE、SOLD_OUT")
+    private String supplyStatus;
 }

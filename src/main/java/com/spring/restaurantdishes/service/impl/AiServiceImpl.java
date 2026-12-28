@@ -6,6 +6,7 @@ import com.mybatisflex.core.query.QueryWrapper;
 import com.spring.restaurantdishes.Mapper.DishMapper;
 import com.spring.restaurantdishes.Mapper.ReviewMapper;
 import com.spring.restaurantdishes.exception.AiServiceException;
+import com.spring.restaurantdishes.exception.BizException;
 import com.spring.restaurantdishes.model.*;
 import com.spring.restaurantdishes.model.vo.*;
 import com.spring.restaurantdishes.model.ai.*;
@@ -51,13 +52,13 @@ public class AiServiceImpl implements AiService {
     public Result<AiDraft> aiDraft(AiDraftRequest request) {
         String keywords = request.getKeywords().strip();
         if(keywords.length()<2){
-            return Result.error(400, "关键词需为2～100个字符");
+            throw new BizException("关键词需为2～100个字符", 400);
         }
         QueryWrapper queryWrapper = QueryWrapper.create().where(Dish::getId).eq(request.getDishId()).and(Dish::getStatus)
                 .eq(1);
         Dish dish = dishMapper.selectOneByQueryAs(queryWrapper, Dish.class);
         if(dish == null){
-            return Result.error(404, "菜品不存在或已下架");
+            throw new BizException("菜品不存在或已下架", 404);
         }
         String userPrompt = """
             菜品信息：%s（%s %s，%s，%s元）
@@ -101,17 +102,17 @@ public class AiServiceImpl implements AiService {
                 }
             }
         } catch (JsonProcessingException e) {
-            log.warn("菜品ai宗南接缓存读取失败，dishId ={},回源数据库",id,e);
+            log.warn("AI 总结缓存读取失败, dishId={}, 回源生成", id, e);
         }
         QueryWrapper queryWrapper = QueryWrapper.create().where(Dish::getId).eq(id).and(Dish::getStatus).eq(1);
         Dish dish = dishMapper.selectOneByQueryAs(queryWrapper, Dish.class);
         if(dish == null){
-            return Result.error(404, "菜品不存在或已下架");
+            throw new BizException("菜品不存在或已下架", 404);
         }
         QueryWrapper wrapper = QueryWrapper.create().where(review::getDishId).eq(id).orderBy(review::getCreatedAt,false).limit(50);
         List<review> reviewList = reviewMapper.selectListByQueryAs(wrapper, review.class);
-        if (reviewList != null && reviewList.isEmpty()) {
-            return Result.error(404,"该菜品暂无评价，无法生成总结");
+        if (reviewList == null || reviewList.isEmpty()) {
+            throw new BizException("该菜品暂无评价，无法生成总结", 404);
         }
         StringBuilder sb = new StringBuilder();
         sb.append("以下是\"").append(dish.getName()).append("\"的 ")

@@ -35,4 +35,11 @@ public class AdminAddDish {
     @Max(255)
     private String imgUrl;
     private Integer status = 1;
+    /** 食堂 ID，传入后必须与 canteenName 对应（接口文档 6.2/6.3 新增，可选） */
+    private Long canteenId;
+    /** 窗口 ID，传入后必须属于目标食堂（可选） */
+    private Long windowId;
+    /** 当日供应状态（可选，默认 AVAILABLE；传 SOLD_OUT 写入当日 ALL_DAY 售罄记录） */
+    @Pattern(regexp = "AVAILABLE|SOLD_OUT", message = "供应状态只支持AVAILABLE、SOLD_OUT")
+    private String supplyStatus;
 }

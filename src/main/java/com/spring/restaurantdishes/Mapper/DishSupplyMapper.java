@@ -1,0 +1,19 @@
+package com.spring.restaurantdishes.Mapper;
+
+import com.mybatisflex.core.BaseMapper;
+import com.spring.restaurantdishes.model.DataBase.DishSupply;
+import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
+
+import java.util.List;
+import org.apache.ibatis.annotations.Mapper;
+
+@Mapper
+public interface DishSupplyMapper extends BaseMapper<DishSupply> {
+
+
+    @Select("SELECT dish_id FROM dish_supply " +
+            "WHERE supply_date = CURDATE() AND meal_period IN ('ALL_DAY', #{mealPeriod}) " +
+            "AND supply_status = 'SOLD_OUT'")
+    List<Long> selectSoldOutDishIds(@Param("mealPeriod") String mealPeriod);
+}

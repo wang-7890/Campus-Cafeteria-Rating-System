@@ -34,4 +34,11 @@ public class DishPage {
             message = "排序方式只支持newest、rating、reviewCount"
     )
     private String sort = "newest";
+    @Pattern(
+            regexp = "AVAILABLE|SOLD_OUT"
+    )
+    private String supplyStatus;
+    /** 最高价格（接口文档 4.1），非负数 */
+    @Min(value = 0, message = "最高价格不能为负数")
+    private Long maxPrice;
 }

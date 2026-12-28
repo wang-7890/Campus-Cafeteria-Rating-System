@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mybatisflex.core.query.QueryWrapper;
 import com.spring.restaurantdishes.Mapper.userMapper;
 import com.spring.restaurantdishes.config.BCryptConfig;
+import com.spring.restaurantdishes.exception.BizException;
 import com.spring.restaurantdishes.model.Result;
 import com.spring.restaurantdishes.model.DataBase.user;
 import com.spring.restaurantdishes.model.enums.userStatus;
@@ -38,18 +39,17 @@ public class userServiceImpl implements userService {
         QueryWrapper queryWrapper = QueryWrapper.create().where(user::getUsername).eq(username);
         user existingUser = userMapper.selectOneByQuery(queryWrapper);
         if (existingUser != null) {
-            return Result.error(409, "用户名已存在");
-        } else {
-            String pwd = bCryptConfig.passwordEncoder().encode(password);
-            user newUser = new user();
-            newUser.setUsername(username.strip());
-            newUser.setPassword(pwd);
-            newUser.setRole("USER");
-            newUser.setNickname(nickname);
-            newUser.setStatus(userStatus.ENABLED);
-            userMapper.insert(newUser);
-            return Result.successMessage("注册成功");
+            throw new BizException("用户名已存在", 409);
         }
+        String pwd = bCryptConfig.passwordEncoder().encode(password);
+        user newUser = new user();
+        newUser.setUsername(username.strip());
+        newUser.setPassword(pwd);
+        newUser.setRole("USER");
+        newUser.setNickname(nickname);
+        newUser.setStatus(userStatus.ENABLED);
+        userMapper.insert(newUser);
+        return Result.successMessage("注册成功");
     }
 
     @Override

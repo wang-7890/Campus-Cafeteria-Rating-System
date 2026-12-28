@@ -18,4 +18,8 @@ public interface DishService {
     Result<PageBean<ReviewItem>> getDishReviews(DishDetailPage dishDetailPage, Long id);
 
     void syncNewDishHotList(Dish dish);
+
+    Result<DishExtensionInfo> extraDishInfo(Long dishId);
+
+    Result<ReviewExtensionInfo> extraReviewInfo(Long reviewId);
 }

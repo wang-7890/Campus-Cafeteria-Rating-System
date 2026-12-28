@@ -3,6 +3,15 @@ package com.spring.restaurantdishes.service.impl;
 import com.mybatisflex.core.query.QueryWrapper;
 import com.spring.restaurantdishes.Mapper.DishMapper;
 import com.spring.restaurantdishes.Mapper.ReviewMapper;
+import com.spring.restaurantdishes.Mapper.ReviewReplyMapper;
+import com.spring.restaurantdishes.Mapper.ReviewReportMapper;
+import com.spring.restaurantdishes.Mapper.ReviewTagMapper;
+import com.spring.restaurantdishes.exception.BizException;
+import com.spring.restaurantdishes.model.DataBase.ReviewReply;
+import com.spring.restaurantdishes.model.DataBase.ReviewReport;
+import com.spring.restaurantdishes.model.DataBase.ReviewTag;
+import com.spring.restaurantdishes.model.enums.reviewStatus;
+import com.spring.restaurantdishes.model.vo.MyReviewExtensionInfo;
 import com.spring.restaurantdishes.model.vo.MyReviewItem;
 import com.spring.restaurantdishes.model.PageBean;
 import com.spring.restaurantdishes.model.DTO.MyReviewsRequest;
@@ -14,7 +23,6 @@ import com.spring.restaurantdishes.model.DataBase.review;
 import com.spring.restaurantdishes.service.ReviewService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -22,6 +30,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -46,73 +55,37 @@ public class ReviewServiceImpl implements ReviewService {
     @Autowired
     private ReviewMapper reviewMapper;
     @Autowired
+    private ReviewTagMapper reviewTagMapper;
+    @Autowired
+    private ReviewReplyMapper reviewReplyMapper;
+    @Autowired
+    private ReviewReportMapper reviewReportMapper;
+    @Autowired
     private StringRedisTemplate stringRedisTemplate;
     @Autowired
     private PlatformTransactionManager transactionManager;
 
-    @Override
-    public Result<Map<String, Long>> createReview(Long dishId, Long userId, ReviewRequest request) {
-        // 1. 内容去首尾空格后校验长度（上界 500 由 ReviewRequest 的 @Size 兜住）
-        String content = request.getContent() == null ? null : request.getContent().strip();
-        if (content == null || content.length() < 2) {
-            return Result.error(400, CONTENT_INVALID_MESSAGE);
-        }
-
-        TransactionTemplate transactionTemplate = new TransactionTemplate(transactionManager);
-
-        // 2. 事务内完成数据库操作
-        Result<Map<String, Long>> result = transactionTemplate.execute(status -> {
-            // 2.1 锁定菜品行，防止并发评价时统计互相覆盖
-            Dish dish = lockDish(dishId);
-            if (dish == null || !Integer.valueOf(1).equals(dish.getStatus())) {
-                return Result.error(404, DISH_NOT_FOUND_MESSAGE);
-            }
-
-            // 2.2 应用层查重，给出友好提示
-            if (countReviewed(dishId, userId) > 0) {
-                return Result.error(409, DUPLICATE_REVIEW_MESSAGE);
-            }
-
-            // 2.3 插入评价，并发重复由 uk_dish_user 唯一索引兜底
-            review re = new review();
-            re.setDishId(dishId);
-            re.setUserId(userId);
-            re.setRating(request.getRating());
-            re.setContent(content);
-            try {
-                reviewMapper.insert(re);
-            } catch (DuplicateKeyException exception) {
-                return Result.error(409, DUPLICATE_REVIEW_MESSAGE);
-            }
-
-            // 2.4 重算菜品冗余统计（平均分 + 评价数量）
-            dishMapper.recomputeReviewStats(dishId);
-
-            return new Result<>(0, "评价成功", Map.of("reviewId", re.getId()));
-        });
-
-        // 3. 事务提交成功后才操作 Redis；Redis 失败不回滚已提交的数据库事务
-        if (result != null && result.getCode() == 0) {
-            syncRedisAfterCommit(dishId);
-        }
-        return result;
-    }
 
 
     @Override
     public Result<Void> update(Long userId, Long reviewId, UpdateReviewRequest request) {
         review re = reviewMapper.selectOneById(reviewId);
         if (re == null) {
-            return Result.error(404, "评价不存在");
+            throw new BizException("评价不存在", 404);
         }
         if (!Objects.equals(re.getUserId(), userId)) {
-            return Result.error(403, "尝试修改他人评价");
+            throw new BizException("尝试修改他人评价", 403);
         }
 
         // 内容去首尾空格后校验长度，与 5.1 保持一致（上界 500 由 @Size 兜住）
         String content = request.getContent() == null ? null : request.getContent().strip();
         if (content == null || content.length() < 2) {
-            return Result.error(400, CONTENT_INVALID_MESSAGE);
+            throw new BizException(CONTENT_INVALID_MESSAGE, 400);
+        }
+
+        List<String> tags = normalizeTags(request.getTags());
+        if (tags == null) {
+            throw new BizException("标签最多5个，每个1～15字", 400);
         }
 
         TransactionTemplate transactionTemplate = new TransactionTemplate(transactionManager);
@@ -120,21 +93,26 @@ public class ReviewServiceImpl implements ReviewService {
             // 锁定菜品行，防止并发修改评价时统计互相覆盖（菜品已下架不影响修改，允许为 null）
             lockDish(re.getDishId());
 
-            int rows = reviewMapper.updateReview(reviewId, request.getRating(), content);
+            int rows = reviewMapper.updateReview(reviewId, request.getRating(), content,
+                    request.getTasteRating(), request.getPortionRating(), request.getValueRating());
             if (rows == 0) {
                 // 兜底：评价在归属校验后被并发删除
-                return Result.error(404, "评价不存在");
+                throw new BizException("评价不存在", 404);
             }
 
-            // 修改评分后重新计算平均评分（文档 5.2 业务规则）
+            // 标签全量删除重插（数据库设计文档 v2 3.7），同事务维护
+            QueryWrapper tagWrapper = QueryWrapper.create().where(ReviewTag::getReviewId).eq(reviewId);
+            reviewTagMapper.deleteByQuery(tagWrapper);
+            insertTags(reviewId, tags);
+
+            // 修改评分后重算统计（只聚合 VISIBLE；隐藏评价修改后不自动恢复公开）
             dishMapper.recomputeReviewStats(re.getDishId());
 
             return Result.successMessage("修改成功");
         });
 
-        if (result != null && result.getCode() == 0) {
-            syncRedisAfterCommit(re.getDishId());
-        }
+        // 能走到这里说明事务已成功提交（错误分支都抛了异常），直接做提交后的缓存同步
+        syncRedisAfterCommit(re.getDishId());
         return result;
     }
 
@@ -142,17 +120,15 @@ public class ReviewServiceImpl implements ReviewService {
     public Result<Void> deleteComment(Long reviewId, Long userId, String role) {
         review re = reviewMapper.selectOneById(reviewId);
         if (re == null) {
-            return Result.error(404, "评价不存在");
+            throw new BizException("评价不存在", 404);
         }
         if (!Objects.equals(role, "ADMIN") && !Objects.equals(re.getUserId(), userId)) {
-            return Result.error(403, "尝试删除他人评价");
+            throw new BizException("尝试删除他人评价", 403);
         }
 
         Result<Void> result = getResult(reviewId, re);
 
-        if (result != null && result.getCode() == 0) {
-            syncRedisAfterCommit(re.getDishId());
-        }
+        syncRedisAfterCommit(re.getDishId());
         return result;
     }
 
@@ -178,17 +154,70 @@ public class ReviewServiceImpl implements ReviewService {
         return Result.success(pageBean);
     }
 
+    @Override
+    public Result<Map<String, Long>> createReview(ReviewRequest request, Long dishId, Long userId) {
+        Dish dish = dishMapper.selectOneById(dishId);
+        if (dish == null || dish.getStatus() == 0) {
+            throw new BizException("菜品不存在或已下架", 404);
+        }
+        // content 去首尾空格后校验（接口文档 5.1：去空格后 2～500 字符，上界由 @Size 兜住）
+        String content = request.getContent().strip();
+        if (content.length() < 2) {
+            throw new BizException(CONTENT_INVALID_MESSAGE, 400);
+        }
+        List<String> tags = normalizeTags(request.getTags());
+        if (tags == null) {
+            throw new BizException("标签最多5个，每个1～15字", 400);
+        }
+
+        TransactionTemplate transactionTemplate = new TransactionTemplate(transactionManager);
+        Map<String, Long> result = transactionTemplate.execute(status -> {
+            lockDish(dishId);
+            // 重复评价预检必须在 insert 之前；并发兜底靠 uk_dish_user 唯一索引
+            if (countReviewed(dishId, userId) > 0) {
+                throw new BizException(DUPLICATE_REVIEW_MESSAGE, 409);
+            }
+
+            review newReview = new review();
+            newReview.setDishId(dish.getId());
+            newReview.setUserId(userId);
+            newReview.setRating(request.getRating());
+            newReview.setContent(content);
+            newReview.setTasteRating(request.getTasteRating());
+            newReview.setPortionRating(request.getPortionRating());
+            newReview.setValueRating(request.getValueRating());
+            newReview.setStatus(reviewStatus.VISIBLE);
+            reviewMapper.insert(newReview);
+
+            insertTags(newReview.getId(), tags);
+
+            // 总评分/多维度均分/评价数量同事务重算（只聚合 VISIBLE）
+            dishMapper.recomputeReviewStats(dish.getId());
+            return Map.of("reviewId", newReview.getId());
+        });
+        syncRedisAfterCommit(dishId);
+        return Result.success(result);
+    }
+
     private Result<Void> getResult(Long reviewId, review re) {
         TransactionTemplate transactionTemplate = new TransactionTemplate(transactionManager);
         return transactionTemplate.execute(status -> {
             // 锁定菜品行，防止并发删除时统计互相覆盖（菜品已下架不影响删除）
             lockDish(re.getDishId());
 
+            // 子表外键均为 ON DELETE RESTRICT：先清理标签/回复/举报，再删评价（同事务）
+            reviewTagMapper.deleteByQuery(
+                    QueryWrapper.create().where(ReviewTag::getReviewId).eq(reviewId));
+            reviewReplyMapper.deleteByQuery(
+                    QueryWrapper.create().where(ReviewReply::getReviewId).eq(reviewId));
+            reviewReportMapper.deleteByQuery(
+                    QueryWrapper.create().where(ReviewReport::getReviewId).eq(reviewId));
+
             int rows = reviewMapper.deleteById(reviewId);
             if (rows == 0) {
                 // 兜底：评价在权限校验后被并发删除
                 //在查评价到删评价之间的时间可能会被另一个用户删除，需要再次判断
-                return Result.error(404, "评价不存在");
+                throw new BizException("评价不存在", 404);
             }
 
             // 删除后重算统计：无评价时 COALESCE/COUNT 使平均分归 0.0、评价数归 0
@@ -214,12 +243,56 @@ public class ReviewServiceImpl implements ReviewService {
     }
 
     /**
+     * 我的评价扩展信息（接口文档 5.4.1）：仅评价作者可查
+     */
+    @Override
+    public Result<MyReviewExtensionInfo> myReviewExtension(Long reviewId, Long userId) {
+        review re = reviewMapper.selectOneById(reviewId);
+        if (re == null) {
+            throw new BizException("评价不存在", 404);
+        }
+        if (!Objects.equals(re.getUserId(), userId)) {
+            throw new BizException("尝试查询他人评价", 403);
+        }
+        MyReviewExtensionInfo info = new MyReviewExtensionInfo();
+        info.setReviewId(reviewId);
+        info.setStatus(re.getStatus().name());
+        info.setAuditMessage(re.getAuditMessage());
+        return Result.success(info);
+    }
+
+
+    /**
+     * 标签规范化：strip、去空白元素、去重；超过 5 个或单个超过 15 字返回 null 表示校验失败
+     */
+    private List<String> normalizeTags(List<String> raw) {
+        if (raw == null) {
+            return List.of();
+        }
+        List<String> tags = raw.stream().map(String::strip).filter(s -> !s.isEmpty()).distinct().toList();
+        if (tags.size() > 5 || tags.stream().anyMatch(t -> t.length() > 15)) {
+            return null;
+        }
+        return tags;
+    }
+
+    private void insertTags(Long reviewId, List<String> tags) {
+        for (String tag : tags) {
+            ReviewTag reviewTag = new ReviewTag();
+            reviewTag.setReviewId(reviewId);
+            reviewTag.setTag(tag);
+            reviewTagMapper.insert(reviewTag);
+        }
+    }
+
+    /**
      * 删除菜品详情缓存（让下次查询回源数据库），然后同步热门榜。
      * 两个动作各自兜住异常：详情缓存可以靠 TTL 兜底，榜单可以靠定时校准兜底。
      */
     private void syncRedisAfterCommit(Long dishId) {
         try {
             stringRedisTemplate.delete(DISH_DETAIL_CACHE_PREFIX + dishId);
+            stringRedisTemplate.delete("canteen:ai:summary:"+ dishId);
         } catch (Exception exception) {
             log.warn("菜品详情缓存删除失败, dishId={}, 由缓存TTL兜底", dishId, exception);
         }

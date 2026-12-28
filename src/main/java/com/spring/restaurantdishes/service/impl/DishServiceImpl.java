@@ -4,14 +4,20 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mybatisflex.core.paginate.Page;
 import com.mybatisflex.core.query.QueryWrapper;
-import com.spring.restaurantdishes.Mapper.DishMapper;
-import com.spring.restaurantdishes.Mapper.ReviewMapper;
+import com.spring.restaurantdishes.Mapper.*;
+import com.spring.restaurantdishes.exception.BizException;
 import com.spring.restaurantdishes.model.*;
+import com.spring.restaurantdishes.model.DataBase.DishSupply;
+import com.spring.restaurantdishes.model.DataBase.review;
 import com.spring.restaurantdishes.model.vo.*;
 import com.spring.restaurantdishes.model.DTO.DishDetailPage;
 import com.spring.restaurantdishes.model.DataBase.Dish;
+import com.spring.restaurantdishes.model.DataBase.ReviewReply;
+import com.spring.restaurantdishes.model.DataBase.ReviewTag;
 import com.spring.restaurantdishes.model.DTO.DishPage;
+import com.spring.restaurantdishes.model.enums.reviewStatus;
 import com.spring.restaurantdishes.service.DishService;
+import com.spring.restaurantdishes.utils.threadLocalUtils;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -22,8 +28,11 @@ import org.springframework.util.StringUtils;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Duration;
+import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 
@@ -38,9 +47,15 @@ public class DishServiceImpl implements DishService {
     @Autowired
     private ReviewMapper reviewMapper;
     @Autowired
+    private DishSupplyMapper dishSupplyMapper;
+    @Autowired
     private StringRedisTemplate stringRedisTemplate;
     @Autowired
     private ObjectMapper objectMapper;
+    @Autowired
+    private ReviewTagMapper reviewTagMapper;
+    @Autowired
+    private ReviewReplyMapper reviewReplyMapper;
 
     @Override
     public PageBean<DishListItem> pageDishes(DishPage dishPage) {
@@ -57,6 +72,21 @@ public class DishServiceImpl implements DishService {
         }
         if (StringUtils.hasText(dishPage.getCategory())){
             wrapper.and(Dish::getCategory).eq(dishPage.getCategory().trim());
+        }
+        if (dishPage.getMaxPrice() != null) {
+            wrapper.and(Dish::getPrice).le(dishPage.getMaxPrice());
+        }
+        // 供应状态筛选（接口文档 4.1）：以当日 ALL_DAY/当前餐段的售罄名单为口径，无供应记录视为 AVAILABLE
+        if (StringUtils.hasText(dishPage.getSupplyStatus())) {
+            List<Long> soldOutIds = dishSupplyMapper.selectSoldOutDishIds(currentMealPeriod());
+            if ("SOLD_OUT".equals(dishPage.getSupplyStatus())) {
+                if (soldOutIds.isEmpty()) {
+                    return emptyPage(pageNum, pageSize);
+                }
+                wrapper.and(Dish::getId).in(soldOutIds);
+            } else if (!soldOutIds.isEmpty()) {
+                wrapper.and(Dish::getId).notIn(soldOutIds);
+            }
         }
 
         String sort = dishPage.getSort();
@@ -89,6 +119,16 @@ public class DishServiceImpl implements DishService {
         result.setPages(flexPage.getTotalPage());
 
         return result;
+    }
+
+    private PageBean<DishListItem> emptyPage(int pageNum, int pageSize) {
+        PageBean<DishListItem> empty = new PageBean<>();
+        empty.setList(List.of());
+        empty.setPage(pageNum);
+        empty.setSize(pageSize);
+        empty.setTotal(0L);
+        empty.setPages(0);
+        return empty;
     }
 
     @Override
@@ -127,6 +167,131 @@ public class DishServiceImpl implements DishService {
             log.warn("新增菜品热门榜同步失败, dishId={}", dish.getId(), exception);
         }
     }
+    //获取菜品扩展信息
+    @Override
+    public Result<DishExtensionInfo> extraDishInfo(Long dishId) {
+        Dish dish = dishMapper.selectOneById(dishId);
+        if (dish == null || dish.getStatus() == 0) {
+            throw new BizException("菜品不存在或已下架", 404);
+        }
+        DishExtensionInfo dishExtensionInfo = new DishExtensionInfo();
+        dishExtensionInfo.setDishId(dishId);
+        dishExtensionInfo.setCanteenId(dish.getCanteenId());
+        dishExtensionInfo.setWindowId(dish.getWindowId());
+
+        // 供应状态：取当日 ALL_DAY 或当前餐段的供应记录，无记录视为 AVAILABLE
+        DishSupply supply = dishSupplyMapper.selectOneByQuery(
+                QueryWrapper.create()
+                        .where(DishSupply::getDishId).eq(dishId)
+                        .and(DishSupply::getSupplyDate).eq(LocalDate.now())
+                        .and(DishSupply::getMealPeriod).in("ALL_DAY", currentMealPeriod()));
+        dishExtensionInfo.setSupplyStatus(supply == null ? "AVAILABLE" : supply.getSupplyStatus().name());
+
+        // 多维度均分：仅统计 VISIBLE 评价
+        Map<String, BigDecimal> avgMap = reviewMapper.calculateAvg(dishId);
+        dishExtensionInfo.setTasteAvg(avgMap.get("tasteAvg"));
+        dishExtensionInfo.setPortionAvg(avgMap.get("portionAvg"));
+        dishExtensionInfo.setValueAvg(avgMap.get("valueAvg"));
+
+        // 高频标签：该菜 VISIBLE 评价的标签按频次取前 5
+        dishExtensionInfo.setCommonTags(reviewTagMapper.selectCommonTags(dishId));
+        return Result.success(dishExtensionInfo);
+    }
+
+    @Override
+    public Result<ReviewExtensionInfo> extraReviewInfo(Long reviewId) {
+        review review = reviewMapper.selectOneById(reviewId);
+        if (review == null) {
+            throw new BizException("评价不存在", 404);
+        }
+        // HIDDEN 评价仅作者或管理员可查看（接口文档 4.4.1）；本接口公开，claims 可能为 null（未登录）
+        if (review.getStatus() != reviewStatus.VISIBLE) {
+            Map<String, Object> claims = threadLocalUtils.get();
+            Long userId = claims == null ? null : (Long) claims.get("userId");
+            String role = claims == null ? null : (String) claims.get("role");
+            boolean allowed = userId != null
+                    && (userId.equals(review.getUserId()) || "ADMIN".equals(role));
+            if (!allowed) {
+                throw new BizException("无权查看该评价", 403);
+            }
+        }
+        ReviewExtensionInfo reviewExtensionInfo = new ReviewExtensionInfo();
+        reviewExtensionInfo.setReviewId(review.getId());
+        reviewExtensionInfo.setTasteRating(review.getTasteRating());
+        reviewExtensionInfo.setPortionRating(review.getPortionRating());
+        reviewExtensionInfo.setValueRating(review.getValueRating());
+        reviewExtensionInfo.setTags(reviewTagMapper.selectTagsByReviewId(review.getId()));
+        reviewExtensionInfo.setReplyCount(reviewReplyMapper.selectCountByQuery(
+                QueryWrapper.create().where(ReviewReply::getReviewId).eq(review.getId())));
+        return Result.success(reviewExtensionInfo);
+    }
+
+
+
+    @Override
+    public Result DishDetail(Number id) {
+        try {
+            String cacheJson = stringRedisTemplate.opsForValue().get("canteen:dish:detail:"+id);
+            if(cacheJson!=null){
+                DishDetail cached = objectMapper.readValue(cacheJson, DishDetail.class);
+                if(cached!=null){
+                    return Result.success(cached);
+                }
+            }
+        } catch (JsonProcessingException e) {
+            log.warn("菜品详情缓存读取失败，dishId ={},回源数据库",id,e);
+        }
+
+        QueryWrapper wrapper = QueryWrapper.create().where(Dish::getId).eq(id).and(Dish::getStatus).eq(1);
+        DishDetail dishDetail = dishMapper.selectOneByQueryAs(wrapper, DishDetail.class);
+        if (dishDetail == null) {
+            throw new BizException("菜品不存在或已下架", 404);
+        }
+        try {
+            stringRedisTemplate.opsForValue().set("canteen:dish:detail:" + id,objectMapper.writeValueAsString(dishDetail),Duration.ofSeconds(1800));
+        } catch (JsonProcessingException e) {
+            log.warn("菜品详情缓存读取失败，dishId ={},回源数据库",id,e);
+        }
+        return Result.success(dishDetail);
+    }
+
+    @Override
+    public Result<PageBean<ReviewItem>> getDishReviews(DishDetailPage dishDetailPage, Long id) {
+        Integer pageNum = dishDetailPage.getPage();
+        Integer pageSize = dishDetailPage.getSize();
+        //查询条件
+        QueryWrapper queryWrapper = QueryWrapper.create().where(Dish::getId).eq(id);
+        Dish dish = dishMapper.selectOneByQueryAs(queryWrapper, Dish.class);
+        if(dish == null || dish.getStatus() == 0){
+            throw new BizException("菜品不存在或已下架", 404);
+        }
+        // 公开口径：列表与总数共用同一条件（VISIBLE + 可选标签筛选），total 才能对上
+        String tag = StringUtils.hasText(dishDetailPage.getTag())
+                ? dishDetailPage.getTag().strip() : null;
+        Long total = reviewMapper.countVisibleByDishId(id, tag);
+
+        List<ReviewItem> items = reviewMapper.pageReviewItems(id, tag,
+                dishDetailPage.getDimension(), (pageNum-1)*pageSize, pageSize);
+        PageBean<ReviewItem> bean = new PageBean<>();
+        bean.setList(items);
+        bean.setPage(pageNum);
+        bean.setSize(pageSize);
+        bean.setTotal(total);
+        bean.setPages(total == 0 ? 0 : (int)((total + pageSize - 1)/pageSize));
+        return Result.success(bean);
+
+    }
+    // 当前餐段：供菜品供应状态查询使用（切点按接口文档餐段定义调整）
+    private String currentMealPeriod() {
+        int hour = LocalTime.now().getHour();
+        if (hour < 10) {
+            return "BREAKFAST";
+        }
+        if (hour < 15) {
+            return "LUNCH";
+        }
+        return "DINNER";
+    }
 
     private void rebuildHotList() {
         try {
@@ -152,59 +317,5 @@ public class DishServiceImpl implements DishService {
         return reviewCount * 100 + avgRating.multiply(BigDecimal.TEN)
                 .setScale(0, RoundingMode.HALF_UP).doubleValue();
     }
-
-    @Override
-    public Result DishDetail(Number id) {
-        try {
-            String cacheJson = stringRedisTemplate.opsForValue().get("canteen:dish:detail:"+id);
-            if(cacheJson!=null){
-                DishDetail cached = objectMapper.readValue(cacheJson, DishDetail.class);
-                if(cached!=null){
-                    return Result.success(cached);
-                }
-            }
-        } catch (JsonProcessingException e) {
-            log.warn("菜品详情缓存读取失败，dishId ={},回源数据库",id,e);
-        }
-
-        QueryWrapper wrapper = QueryWrapper.create().where(Dish::getId).eq(id).and(Dish::getStatus).eq(1);
-        DishDetail dishDetail = dishMapper.selectOneByQueryAs(wrapper, DishDetail.class);
-        if (dishDetail == null) {
-            return Result.error(404, "菜品不存在或已下架");
-        }
-        try {
-            stringRedisTemplate.opsForValue().set("canteen:dish:detail:" + id,objectMapper.writeValueAsString(dishDetail),Duration.ofSeconds(1800));
-        } catch (JsonProcessingException e) {
-            log.warn("菜品详情缓存读取失败，dishId ={},回源数据库",id,e);
-        }
-        return Result.success(dishDetail);
-    }
-
-    @Override
-    public Result<PageBean<ReviewItem>> getDishReviews(DishDetailPage dishDetailPage, Long id) {
-        Integer pageNum = dishDetailPage.getPage();
-        Integer pageSize = dishDetailPage.getSize();
-        //查询条件
-        QueryWrapper queryWrapper = QueryWrapper.create().where(Dish::getId).eq(id);
-        Dish dish = dishMapper.selectOneByQueryAs(queryWrapper, Dish.class);
-        if(dish == null || dish.getStatus() == 0){
-            return Result.error(404,"菜品不存在或已下架");
-        }
-        Long total = reviewMapper.countByDishId(id);
-
-        List<ReviewItem> items = reviewMapper.pageReviewItems(id,(pageNum-1)*pageSize,pageSize);
-        PageBean<ReviewItem> bean = new PageBean<>();
-        bean.setList(items);
-        bean.setPage(pageNum);
-        bean.setSize(pageSize);
-        bean.setTotal(total);
-        bean.setPages(total == 0 ? 0 : (int)((total + pageSize - 1)/pageSize));
-        return Result.success(bean);
-
-
-
-
-    }
-
 
 }

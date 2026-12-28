@@ -14,12 +14,12 @@ import java.util.List;
 public interface DishMapper extends BaseMapper<Dish> {
 
     /**
-     * 重算菜品冗余统计（数据库设计文档 5.1）：
-     * 无评价时 COALESCE 归 0，删除最后一条评价后统计正确回 0。
+     * 重算菜品冗余统计（数据库设计文档 v2 6.1）：只聚合 VISIBLE 评价，
+     * 无评价时 COALESCE 归 0，删除最后一条可见评价后统计正确回 0。
      */
     @Update("UPDATE dish d " +
-            "SET d.avg_rating = COALESCE((SELECT ROUND(AVG(r.rating), 1) FROM review r WHERE r.dish_id = #{dishId}), 0.0), " +
-            "    d.review_count = (SELECT COUNT(*) FROM review r WHERE r.dish_id = #{dishId}) " +
+            "SET avg_rating = COALESCE((SELECT ROUND(AVG(r.rating), 1) FROM review r WHERE r.dish_id = #{dishId} AND r.status = 'VISIBLE'), 0.0), " +
+            "    review_count = (SELECT COUNT(*) FROM review r WHERE r.dish_id = #{dishId} AND r.status = 'VISIBLE') " +
             "WHERE d.id = #{dishId}")
     int recomputeReviewStats(@Param("dishId") Long dishId);
 

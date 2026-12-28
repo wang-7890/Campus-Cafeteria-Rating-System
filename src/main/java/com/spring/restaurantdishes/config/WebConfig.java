@@ -20,7 +20,10 @@ public class WebConfig implements WebMvcConfigurer {
                 "/api/dishes/hot",
                 "/api/dishes/{id}",
                 "/api/dishes/{id}/reviews",
-                "/api/dishes/{id}/ai-summary"
+                "/api/dishes/{id}/ai-summary",
+                "/api/dishes/{id}/extension",
+                "/api/reviews/{id}/extension",
+                "/api/reviews/{id}/replies"
         );
     }
 }
