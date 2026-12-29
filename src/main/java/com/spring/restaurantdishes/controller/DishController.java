@@ -2,7 +2,7 @@ package com.spring.restaurantdishes.controller;
 
 import com.spring.restaurantdishes.exception.BizException;
 import com.spring.restaurantdishes.model.*;
-import com.spring.restaurantdishes.model.vo.*;
+import com.spring.restaurantdishes.model.VO.*;
 import com.spring.restaurantdishes.model.DTO.DishDetailPage;
 import com.spring.restaurantdishes.model.DTO.DishPage;
 import com.spring.restaurantdishes.service.DishService;

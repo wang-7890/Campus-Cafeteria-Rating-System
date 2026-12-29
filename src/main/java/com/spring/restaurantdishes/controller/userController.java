@@ -9,7 +9,7 @@ import com.spring.restaurantdishes.model.DTO.RegisterRequest;
 import com.spring.restaurantdishes.model.Result;
 import com.spring.restaurantdishes.model.DataBase.User;
 import com.spring.restaurantdishes.model.enums.userStatus;
-import com.spring.restaurantdishes.model.vo.RegisterVo;
+import com.spring.restaurantdishes.model.VO.RegisterVo;
 import com.spring.restaurantdishes.service.userService;
 import com.spring.restaurantdishes.utils.threadLocalUtils;
 import org.springframework.beans.factory.annotation.Autowired;

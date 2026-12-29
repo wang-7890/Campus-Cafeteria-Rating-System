@@ -1,12 +1,12 @@
-package com.spring.restaurantdishes.model.vo;
+package com.spring.restaurantdishes.model.VO;
 
 import com.spring.restaurantdishes.model.enums.CanteenStatus;
 import lombok.Data;
 
 @Data
-public class CanteensVo {
-    private Long canteenId;
+public class WindowsVo {
+    private Long windowId;
     private String name;
-    private String location;
+    private Long canteenId;
     private CanteenStatus status;
 }

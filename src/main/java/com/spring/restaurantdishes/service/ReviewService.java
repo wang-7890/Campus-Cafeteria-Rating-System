@@ -1,7 +1,7 @@
 package com.spring.restaurantdishes.service;
 
-import com.spring.restaurantdishes.model.vo.MyReviewItem;
-import com.spring.restaurantdishes.model.vo.MyReviewExtensionInfo;
+import com.spring.restaurantdishes.model.VO.MyReviewItem;
+import com.spring.restaurantdishes.model.VO.MyReviewExtensionInfo;
 import com.spring.restaurantdishes.model.PageBean;
 import com.spring.restaurantdishes.model.DTO.MyReviewsRequest;
 import com.spring.restaurantdishes.model.DTO.ReviewRequest;

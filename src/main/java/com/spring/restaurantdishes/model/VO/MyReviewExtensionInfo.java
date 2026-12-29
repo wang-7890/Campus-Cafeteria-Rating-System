@@ -1,4 +1,4 @@
-package com.spring.restaurantdishes.model.vo;
+package com.spring.restaurantdishes.model.VO;
 
 import lombok.Data;
 

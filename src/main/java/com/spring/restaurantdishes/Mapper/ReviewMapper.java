@@ -1,9 +1,9 @@
 package com.spring.restaurantdishes.Mapper;
 
 import com.mybatisflex.core.BaseMapper;
-import com.spring.restaurantdishes.model.vo.AdminReviewItem;
-import com.spring.restaurantdishes.model.vo.MyReviewItem;
-import com.spring.restaurantdishes.model.vo.ReviewItem;
+import com.spring.restaurantdishes.model.VO.AdminReviewItem;
+import com.spring.restaurantdishes.model.VO.MyReviewItem;
+import com.spring.restaurantdishes.model.VO.ReviewItem;
 import com.spring.restaurantdishes.model.DataBase.Review;
 
 import org.apache.ibatis.annotations.Mapper;

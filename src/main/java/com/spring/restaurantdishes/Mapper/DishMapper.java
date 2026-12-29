@@ -1,7 +1,7 @@
 package com.spring.restaurantdishes.Mapper;
 
 import com.mybatisflex.core.BaseMapper;
-import com.spring.restaurantdishes.model.vo.DishListItem;
+import com.spring.restaurantdishes.model.VO.DishListItem;
 import com.spring.restaurantdishes.model.DataBase.Dish;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;

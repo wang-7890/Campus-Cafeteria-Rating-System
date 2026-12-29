@@ -7,6 +7,7 @@ import org.apache.ibatis.annotations.Select;
 
 import java.util.List;
 import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Update;
 
 @Mapper
 public interface DishSupplyMapper extends BaseMapper<DishSupply> {
@@ -16,4 +17,10 @@ public interface DishSupplyMapper extends BaseMapper<DishSupply> {
             "WHERE supply_date = CURDATE() AND meal_period IN ('ALL_DAY', #{mealPeriod}) " +
             "AND supply_status = 'SOLD_OUT'")
     List<Long> selectSoldOutDishIds(@Param("mealPeriod") String mealPeriod);
+
+    @Update("UPDATE dish_supply SET supply_status = #{supplyStatus},version = version+1" +
+            "WHERE id = #{id} AND version = #{version}")
+    int updateSupplyWithVersion(@Param("id") Long id,
+                                @Param("version") Integer version,
+                                @Param("supplyStatus") String supplyStatus);
 }

@@ -4,11 +4,10 @@ import com.spring.restaurantdishes.model.DTO.AdminGetReviews;
 import com.spring.restaurantdishes.model.DTO.AuditReviewRequest;
 import com.spring.restaurantdishes.model.DTO.ReplyRequest;
 import com.spring.restaurantdishes.model.DTO.reportReviewRequest;
-import com.spring.restaurantdishes.model.DataBase.ReviewReply;
 import com.spring.restaurantdishes.model.Result;
 import com.spring.restaurantdishes.model.PageBean;
-import com.spring.restaurantdishes.model.vo.AdminReviewItem;
-import com.spring.restaurantdishes.model.vo.ReviewReplyItem;
+import com.spring.restaurantdishes.model.VO.AdminReviewItem;
+import com.spring.restaurantdishes.model.VO.ReviewReplyItem;
 
 import java.util.List;
 import java.util.Map;

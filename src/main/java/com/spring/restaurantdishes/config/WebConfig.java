@@ -23,7 +23,9 @@ public class WebConfig implements WebMvcConfigurer {
                 "/api/dishes/{id}/ai-summary",
                 "/api/dishes/{id}/extension",
                 "/api/reviews/{id}/extension",
-                "/api/reviews/{id}/replies"
+                "/api/reviews/{id}/replies",
+                "/api/canteens",
+                "/api/canteens/{id}/windows"
         );
     }
 }

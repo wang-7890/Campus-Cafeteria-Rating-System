@@ -9,7 +9,7 @@ import com.spring.restaurantdishes.exception.AiServiceException;
 import com.spring.restaurantdishes.exception.BizException;
 import com.spring.restaurantdishes.model.*;
 import com.spring.restaurantdishes.model.DataBase.Review;
-import com.spring.restaurantdishes.model.vo.*;
+import com.spring.restaurantdishes.model.VO.*;
 import com.spring.restaurantdishes.model.ai.*;
 import com.spring.restaurantdishes.model.DTO.AiDraftRequest;
 import com.spring.restaurantdishes.model.DataBase.Dish;

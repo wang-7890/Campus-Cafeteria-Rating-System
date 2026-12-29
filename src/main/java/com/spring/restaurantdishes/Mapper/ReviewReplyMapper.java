@@ -2,7 +2,7 @@ package com.spring.restaurantdishes.Mapper;
 
 import com.mybatisflex.core.BaseMapper;
 import com.spring.restaurantdishes.model.DataBase.ReviewReply;
-import com.spring.restaurantdishes.model.vo.ReviewReplyItem;
+import com.spring.restaurantdishes.model.VO.ReviewReplyItem;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 

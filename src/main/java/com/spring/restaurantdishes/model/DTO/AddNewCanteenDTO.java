@@ -9,7 +9,7 @@ public class AddNewCanteenDTO {
     @NotBlank(message = "名称不能为空")
     @Size(min = 1,max = 30)
     private String name;
-    @NotBlank(message = "位置不能为空")
+    /** 位置说明，接口文档 9.3 可选 */
     @Size(max = 100)
     private String location;
 }
