@@ -1,7 +1,6 @@
 package com.spring.restaurantdishes.model.DataBase;
 
 import com.mybatisflex.annotation.Id;
-import com.mybatisflex.annotation.KeyType;
 import com.mybatisflex.annotation.Table;
 import lombok.Data;
 
@@ -15,7 +14,7 @@ import java.time.LocalDateTime;
 @Data
 @Table("user_preference")
 public class UserPreference {
-    @Id(keyType = KeyType.Auto)
+    @Id
     private Long userId;
     /** 最高价格，NULL 表示不限（0~999999.99） */
     private BigDecimal maxPrice;

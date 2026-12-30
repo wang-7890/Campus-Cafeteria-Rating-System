@@ -9,7 +9,7 @@ import lombok.Data;
 import java.time.LocalDateTime;
 
 @Data
-@Table("Review")
+@Table("review")
 public class Review {
     @Id(keyType = KeyType.Auto)
     private Long id;

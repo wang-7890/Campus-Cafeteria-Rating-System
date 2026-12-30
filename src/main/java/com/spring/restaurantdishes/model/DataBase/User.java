@@ -14,7 +14,7 @@ import java.time.LocalDateTime;
  * User 表实体。
  */
 @Data
-@Table("User")
+@Table("user")
 public class User {
     @Id(keyType = KeyType.Auto)
     private Long id;

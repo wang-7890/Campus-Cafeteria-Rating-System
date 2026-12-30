@@ -35,7 +35,7 @@ public interface ReviewMapper extends BaseMapper<Review> {
             "SELECT r.id, r.dish_id AS dishId, r.user_id AS userId, u.nickname, r.rating, r.content, " +
             "TO_CHAR(r.created_at, 'YYYY-MM-DD HH24:MI:SS') AS createdAt, " +
             "TO_CHAR(r.updated_at, 'YYYY-MM-DD HH24:MI:SS') AS updatedAt " +
-            "FROM Review r JOIN \"User\" u ON u.id = r.user_id " +
+            "FROM Review r JOIN \"user\" u ON u.id = r.user_id " +
             "WHERE r.dish_id = #{dishId} AND r.status = 'VISIBLE' " +
             "<if test='tag != null'>AND EXISTS (SELECT 1 FROM review_tag t WHERE t.review_id = r.id AND t.tag = #{tag})</if> " +
             "<choose>" +
@@ -65,7 +65,7 @@ public interface ReviewMapper extends BaseMapper<Review> {
             "TO_CHAR(r.created_at, 'YYYY-MM-DD HH24:MI:SS') AS createdAt, " +
             "TO_CHAR(r.updated_at, 'YYYY-MM-DD HH24:MI:SS') AS updatedAt " +
             "FROM Review r " +
-            "JOIN \"User\" usr ON usr.id = r.user_id " +
+            "JOIN \"user\" usr ON usr.id = r.user_id " +
             "JOIN dish d ON d.id = r.dish_id " +
             "WHERE r.user_id = #{userId} " +
             "ORDER BY r.created_at DESC, r.id DESC " +
@@ -91,7 +91,7 @@ public interface ReviewMapper extends BaseMapper<Review> {
             "<if test='canteenId != null'>AND d.canteen_id = #{canteenId}</if> " +
             "<if test='windowId != null'>AND d.window_id = #{windowId}</if> " +
             "<if test='startDate != null'>AND r.created_at &gt;= #{startDate}</if> " +
-            "<if test='endDate != null'>AND r.created_at &lt; DATE_ADD(#{endDate}, INTERVAL 1 DAY)</if> " +
+            "<if test='endDate != null'>AND r.created_at &lt; CAST(#{endDate} AS TIMESTAMP) + INTERVAL '1 day'</if> " +
             "</script>")
     long countAdminReviews(@Param("keyword") String keyword,
                            @Param("status") String status,
@@ -104,10 +104,10 @@ public interface ReviewMapper extends BaseMapper<Review> {
     @Select("<script>" +
             "SELECT r.id, r.dish_id AS dishId, d.name AS dishName, r.user_id AS userId, u.nickname, " +
             "r.rating, r.content, r.status, r.audit_message AS auditMessage, " +
-            "DATE_FORMAT(r.created_at, '%Y-%m-%d %H:%i:%s') AS createdAt, " +
+            "TO_CHAR(r.created_at, 'YYYY-MM-DD HH24:MI:SS') AS createdAt, " +
             "(SELECT COUNT(*) FROM review_report rp WHERE rp.review_id = r.id) AS reportCount, " +
             "(SELECT COUNT(*) FROM review_report rp WHERE rp.review_id = r.id AND rp.status = 'PENDING') AS pendingReportCount " +
-            "FROM Review r JOIN dish d ON d.id = r.dish_id JOIN `User` u ON u.id = r.user_id " +
+            "FROM review r JOIN dish d ON d.id = r.dish_id JOIN \"user\" u ON u.id = r.user_id " +
             "WHERE 1=1 " +
             "<if test='keyword != null'>AND (r.content LIKE CONCAT('%', #{keyword}, '%') OR d.name LIKE CONCAT('%', #{keyword}, '%'))</if> " +
             "<if test='status != null'>AND r.status = #{status}</if> " +
@@ -115,7 +115,7 @@ public interface ReviewMapper extends BaseMapper<Review> {
             "<if test='canteenId != null'>AND d.canteen_id = #{canteenId}</if> " +
             "<if test='windowId != null'>AND d.window_id = #{windowId}</if> " +
             "<if test='startDate != null'>AND r.created_at &gt;= #{startDate}</if> " +
-            "<if test='endDate != null'>AND r.created_at &lt; DATE_ADD(#{endDate}, INTERVAL 1 DAY)</if> " +
+            "<if test='endDate != null'>AND r.created_at &lt; CAST(#{endDate} AS TIMESTAMP) + INTERVAL '1 day'</if> " +
             "ORDER BY r.created_at DESC, r.id DESC " +
             "LIMIT #{size} OFFSET #{offset}" +
             "</script>")

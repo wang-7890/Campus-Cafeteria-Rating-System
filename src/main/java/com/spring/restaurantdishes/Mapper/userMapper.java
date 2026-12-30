@@ -9,6 +9,6 @@ import java.util.List;
 
 @Mapper
 public interface userMapper extends BaseMapper<User> {
-    @Select("SELECT id FROM User WHERE role='ADMIN'")
+    @Select("SELECT id FROM \"user\" WHERE role = 'ADMIN'")
     List<Long> adminIds();
 }

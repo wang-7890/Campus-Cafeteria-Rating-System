@@ -12,7 +12,7 @@ public interface FavoriteMapper extends BaseMapper<Favorite> {
     @Select("SELECT d.id, d.name, d.canteen_name AS canteenName, d.window_name AS windowName, " +
             "d.category, d.price, d.image_url AS imageUrl, d.avg_rating AS avgRating, " +
             "d.review_count AS reviewCount, " +
-            "DATE_FORMAT(f.created_at, '%Y-%m-%d %H:%i:%s') AS favoritedAt, d.status " +
+            "TO_CHAR(f.created_at, 'YYYY-MM-DD HH24:MI:SS') AS favoritedAt, d.status " +
             "FROM favorite f JOIN dish d ON d.id = f.dish_id " +
             "WHERE f.user_id = #{userId} " +
             "ORDER BY f.created_at DESC, f.id DESC " +          // 按收藏时间倒序，收藏 ID 兜底
