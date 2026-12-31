@@ -11,6 +11,7 @@ public class CreateTicketDTO {
     @NotNull
     private Long dishId;
     private Long reviewId;
+    @NotNull(message = "工单分类不能为空")
     @Pattern(regexp = "TASTE|PORTION|PRICE|QUEUE|SERVICE|OTHER")
     private String category;
     @NotBlank

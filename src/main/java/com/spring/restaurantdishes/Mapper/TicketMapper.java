@@ -32,4 +32,36 @@ public interface TicketMapper extends BaseMapper<Ticket> {
     @Update("UPDATE ticket SET status = 'ACCEPTED', reply = #{reply}, " +
             "version = version + 1 WHERE id = #{ticketId} AND status = 'PENDING' AND version = #{version}")
     int adminAcceptTicket(@Param("ticketId") Long ticketId, @Param("version") Long version, @Param("reply") String reply);
+
+    //11.6 更新处理进展：ACCEPTED→PROCESSING 或 PROCESSING→PROCESSING（PG 标准 SQL）
+    @Update("UPDATE ticket SET status = 'PROCESSING', reply = #{reply}, assignee_id = #{assigneeId}, " +
+            "version = version + 1 WHERE id = #{ticketId} AND status IN ('ACCEPTED', 'PROCESSING') AND version = #{version}")
+    int progressTicket(@Param("ticketId") Long ticketId,
+                       @Param("version") Long version,
+                       @Param("reply") String reply,
+                       @Param("assigneeId") Long assigneeId);
+
+    //11.7 提交整改结果：仅 PROCESSING→PENDING_REVIEW（PG 标准 SQL）
+    @Update("UPDATE ticket SET status = 'PENDING_REVIEW', reply = #{reply}, " +
+            "version = version + 1 WHERE id = #{ticketId} AND status = 'PROCESSING' AND version = #{version}")
+    int submitReviewTicket(@Param("ticketId") Long ticketId,
+                           @Param("version") Long version,
+                           @Param("reply") String reply);
+
+    //11.8 复核通过：PENDING_REVIEW→COMPLETED 并写入完成时间（PG 标准 SQL）
+    @Update("UPDATE ticket SET status = 'COMPLETED', finished_at = CURRENT_TIMESTAMP, " +
+            "version = version + 1 WHERE id = #{ticketId} AND status = 'PENDING_REVIEW' AND version = #{version}")
+    int passTicket(@Param("ticketId") Long ticketId, @Param("version") Long version);
+
+    //11.8 复核退回：PENDING_REVIEW→PROCESSING 并清除完成时间
+    @Update("UPDATE ticket SET status = 'PROCESSING', finished_at = NULL, " +
+            "version = version + 1 WHERE id = #{ticketId} AND status = 'PENDING_REVIEW' AND version = #{version}")
+    int returnTicket(@Param("ticketId") Long ticketId, @Param("version") Long version);
+
+    //11.9 强制关闭：非终态→CLOSED，原因写入 reply 供创建人和窗口查看
+    @Update("UPDATE ticket SET status = 'CLOSED', reply = #{reason}, " +
+            "version = version + 1 WHERE id = #{ticketId} AND status NOT IN ('COMPLETED', 'CLOSED') AND version = #{version}")
+    int closeTicket(@Param("ticketId") Long ticketId,
+                    @Param("version") Long version,
+                    @Param("reason") String reason);
 }

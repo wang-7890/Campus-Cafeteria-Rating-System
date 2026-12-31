@@ -6,7 +6,7 @@ import jakarta.validation.constraints.Size;
 import lombok.Data;
 
 @Data
-public class reportReviewRequest {
+public class ReportReviewRequest {
     @NotBlank(message = "举报类型不能为空")
     @Pattern(regexp = "ABUSE|AD|FALSE_INFO|PRIVACY|OTHER")
     private String reasonType;

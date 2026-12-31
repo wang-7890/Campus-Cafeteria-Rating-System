@@ -3,15 +3,22 @@ package com.spring.restaurantdishes.service.impl;
 import com.mybatisflex.core.paginate.Page;
 import com.mybatisflex.core.query.QueryWrapper;
 import com.spring.restaurantdishes.Mapper.DishMapper;
+import com.spring.restaurantdishes.Mapper.AuditLogMapper;
 import com.spring.restaurantdishes.Mapper.NotificationMapper;
 import com.spring.restaurantdishes.Mapper.ReviewMapper;
 import com.spring.restaurantdishes.Mapper.TicketLogMapper;
 import com.spring.restaurantdishes.Mapper.TicketMapper;
 import com.spring.restaurantdishes.Mapper.WindowStaffMapper;
+import com.spring.restaurantdishes.Mapper.userMapper;
 import com.spring.restaurantdishes.exception.BizException;
+import com.spring.restaurantdishes.model.DTO.CloseTicketDTO;
 import com.spring.restaurantdishes.model.DTO.CreateTicketDTO;
 import com.spring.restaurantdishes.model.DTO.GetTicketsDTO;
+import com.spring.restaurantdishes.model.DTO.StudentVerifyDTO;
+import com.spring.restaurantdishes.model.DTO.TicketReplyDTO;
 import com.spring.restaurantdishes.model.DataBase.Dish;
+import com.spring.restaurantdishes.model.DataBase.AuditLog;
+import com.spring.restaurantdishes.model.DataBase.User;
 import com.spring.restaurantdishes.model.DataBase.Notification;
 import com.spring.restaurantdishes.model.DataBase.Review;
 import com.spring.restaurantdishes.model.DataBase.Ticket;
@@ -20,6 +27,7 @@ import com.spring.restaurantdishes.model.DataBase.WindowStaff;
 import com.spring.restaurantdishes.model.PageBean;
 import com.spring.restaurantdishes.model.Result;
 import com.spring.restaurantdishes.model.VO.TicketItem;
+import com.spring.restaurantdishes.model.VO.TicketLogItem;
 import com.spring.restaurantdishes.model.enums.workStatus;
 import com.spring.restaurantdishes.service.TicketService;
 import lombok.extern.slf4j.Slf4j;
@@ -58,6 +66,12 @@ public class TicketServiceImpl implements TicketService {
     private TicketLogMapper ticketLogMapper;
     @Autowired
     private NotificationMapper notificationMapper;
+    @Autowired
+    private AuditLogMapper auditLogMapper;
+    @Autowired
+    private userMapper userMapper;
+    @Autowired
+    private com.spring.restaurantdishes.service.KnowledgeAsyncService knowledgeAsyncService;
 
     @Override
     public Result<Map<String, Object>> createTicket(CreateTicketDTO request, Long userId) {
@@ -184,7 +198,7 @@ public class TicketServiceImpl implements TicketService {
             throw new BizException("菜品已下架，需关联本人历史评价后才能提交工单", 409);
         }
 
-        // 2. 事务只包写入（ticket + 初始 ticket_log），每次 attempt 独立小事务，撞 ticket_no 唯一索引就重查号重试
+        // 2. 每次 attempt 使用独立小事务；工单号冲突才重试，幂等键冲突返回首次结果。
         String category = request.getCategory().strip();
         String title = request.getTitle().strip();
         String description = request.getDescription().strip();
@@ -193,6 +207,15 @@ public class TicketServiceImpl implements TicketService {
             try {
                 TransactionTemplate transactionTemplate = new TransactionTemplate(transactionManager);
                 saved = transactionTemplate.execute(status -> {
+                    // 与删除评价共用菜品锁，消除工单引用和评价删除之间的竞态。
+                    dishMapper.selectOneByQueryAs(QueryWrapper.create()
+                            .where(Dish::getId).eq(dish.getId()).forUpdate(), Dish.class);
+                    if (reviewId != null) {
+                        Review currentReview = reviewMapper.selectOneById(reviewId);
+                        if (currentReview == null || !Objects.equals(currentReview.getUserId(), userId)) {
+                            throw new BizException("关联评价无效", 400);
+                        }
+                    }
                     Ticket ticket = new Ticket();
                     ticket.setTicketNo(nextTicketNo());
                     ticket.setDishId(dish.getId());
@@ -207,7 +230,6 @@ public class TicketServiceImpl implements TicketService {
                     ticket.setVersion(0);
                     ticketMapper.insert(ticket);
 
-                    // 初始状态日志：fromStatus 为 NULL，toStatus 为 PENDING（同事务）
                     TicketLog logEntry = new TicketLog();
                     logEntry.setTicketId(ticket.getId());
                     logEntry.setFromStatus(null);
@@ -218,9 +240,18 @@ public class TicketServiceImpl implements TicketService {
                     ticketLogMapper.insert(logEntry);
                     return ticket;
                 });
-                break;   // 插入成功，跳出重试循环
+                break;
             } catch (DuplicateKeyException e) {
-                // 撞 uk_ticket_no（前面有幂等锁/复查，不是 client_request_id 冲突）→ 下一轮重新取号
+                if (hasConstraint(e, "uk_ticket_creator_request")) {
+                    Ticket existing = findByClientReqId(userId, clientReqId);
+                    if (existing != null) {
+                        return Result.success(toTicketResult(existing));
+                    }
+                    throw new BizException("重复请求处理失败，请稍后重试", 409);
+                }
+                if (!hasConstraint(e, "uk_ticket_no") && !hasConstraint(e, "ticket_ticket_no_key")) {
+                    throw e;
+                }
                 log.warn("工单号并发冲突，准备第 {} 次重试", attempt + 2);
             }
         }
@@ -229,28 +260,36 @@ public class TicketServiceImpl implements TicketService {
         }
 
         // 3. 事务已提交：通知负责窗口工作人员（通知失败绝不回滚工单，只记日志）
-        notifyWindowStaff(dish.getWindowId(), saved.getId(), saved.getTicketNo(), title);
+        notifyWindowStaff(dish.getWindowId(), saved.getId(), "有新工单待受理", "工单 " + saved.getTicketNo() + "：" + title);
 
         return Result.success(toTicketResult(saved));
     }
 
-    private void notifyWindowStaff(Long windowId, Long ticketId, String ticketNo, String title) {
+    private void notifyWindowStaff(Long windowId, Long ticketId, String title, String content) {
+        if (windowId == null) {
+            return;
+        }
         try {
             List<WindowStaff> staffList = windowStaffMapper.selectListByQuery(
                     QueryWrapper.create().where(WindowStaff::getWindowId).eq(windowId));
             for (WindowStaff staff : staffList) {
-                Notification notice = new Notification();
-                notice.setRecipientId(staff.getUserId());
-                notice.setType("TICKET_STATUS");
-                notice.setTitle("有新工单待受理");
-                notice.setContent("工单 " + ticketNo + "：" + title);
-                notice.setBizType("TICKET");
-                notice.setBizId(ticketId);
-                notificationMapper.insert(notice);
+                sendTicketNotice(staff.getUserId(), ticketId, title, content);
             }
         } catch (Exception e) {
-            log.warn("工单创建后通知窗口工作人员失败, ticketId={}", ticketId, e);
+            log.warn("通知窗口工作人员失败, windowId={}, ticketId={}", windowId, ticketId, e);
         }
+    }
+
+    private boolean hasConstraint(Throwable error, String constraintName) {
+        Throwable current = error;
+        while (current != null) {
+            String message = current.getMessage();
+            if (message != null && message.contains(constraintName)) {
+                return true;
+            }
+            current = current.getCause();
+        }
+        return false;
     }
 
     private String nextTicketNo() {
@@ -275,22 +314,8 @@ public class TicketServiceImpl implements TicketService {
      */
     @Override
     public Result<TicketItem> getTicketDetail(Long ticketId, Long userId, String role) {
+        checkTicketAccess(ticketId, userId, role);
         TicketItem item = ticketMapper.selectTicketDetail(ticketId);
-        if (item == null) {
-            throw new BizException("工单不存在", 404);
-        }
-        boolean allowed = switch (role) {
-            case "ADMIN" -> true;
-            case "USER" -> Objects.equals(item.getCreatorId(), userId);
-            case "CANTEEN" -> item.getWindowId() != null && windowStaffMapper.selectCountByQuery(
-                    QueryWrapper.create()
-                            .where(WindowStaff::getUserId).eq(userId)
-                            .and(WindowStaff::getWindowId).eq(item.getWindowId())) > 0;
-            default -> false;
-        };
-        if (!allowed) {
-            throw new BizException("无权查看该工单", 403);
-        }
         return Result.success(item);
     }
 
@@ -331,7 +356,7 @@ public class TicketServiceImpl implements TicketService {
             insertAcceptLog(ticketId, "ADMIN", userId, content);
             return null;
         });
-        notifyTicketCreator(ticket.getCreatorId(), ticketId, "已受理", content);
+        sendTicketNotice(ticket.getCreatorId(), ticketId, "已受理", content);
     }
 
     private void canteenAccept(Long ticketId, Long version, String reply, Ticket ticket, Long userId) {
@@ -345,7 +370,237 @@ public class TicketServiceImpl implements TicketService {
             insertAcceptLog(ticketId, "CANTEEN", userId, content);
             return null;
         });
-        notifyTicketCreator(ticket.getCreatorId(), ticketId, "已受理", content);
+        sendTicketNotice(ticket.getCreatorId(), ticketId, "已受理", content);
+    }
+
+    /**
+     * 11.6 更新处理进展：允许 ACCEPTED→PROCESSING 或 PROCESSING→PROCESSING；
+     * 同窗口其他工作人员（含原处理人为 null 时接手）视为接管：更新 assigneeId 并在日志说明。
+     */
+    @Override
+    public Result<Void> updateProgress(TicketReplyDTO request, Long ticketId, Long userId, String role) {
+        Ticket ticket = ticketMapper.selectOneById(ticketId);
+        if (ticket == null) {
+            throw new BizException("工单不存在", 404);
+        }
+        workStatus fromStatus = ticket.getStatus();
+        if (fromStatus != workStatus.ACCEPTED && fromStatus != workStatus.PROCESSING) {
+            throw new BizException("当前工单状态不允许更新进展", 409);
+        }
+        if (canHandleTicket(ticket, userId, role)) {
+            throw new BizException("无权处理该工单", 403);
+        }
+
+        String content = request.getReply().strip();
+        // 食堂工作人员非当前处理人更新进展 = 接管（含原处理人为 null 时接手），更新 assigneeId 为本人
+        boolean takeover = !Objects.equals(ticket.getAssigneeId(), userId) && "CANTEEN".equals(role);
+        Long assigneeId = takeover ? userId : ticket.getAssigneeId();
+        String logComment = takeover ? "【接管】" + content : content;
+
+        TransactionTemplate transactionTemplate = new TransactionTemplate(transactionManager);
+        transactionTemplate.executeWithoutResult(status -> {
+            int rows = ticketMapper.progressTicket(ticketId, request.getVersion(), content, assigneeId);
+            if (rows == 0) {
+                throw new BizException("工单状态已变化或版本已更新，请刷新后重试", 409);
+            }
+            insertStatusLog(ticketId, fromStatus.name(), workStatus.PROCESSING.name(), userId, role, logComment);
+        });
+
+        sendTicketNotice(ticket.getCreatorId(), ticketId, "处理进展更新", content);
+        return Result.successMessage("进展更新成功");
+    }
+
+    /**
+     * 11.7 提交整改结果：仅允许 PROCESSING→PENDING_REVIEW，不改动处理人，提交后通知创建人复核。
+     */
+    @Override
+    public Result<Void> submitReview(TicketReplyDTO request, Long ticketId, Long userId, String role) {
+        Ticket ticket = ticketMapper.selectOneById(ticketId);
+        if (ticket == null) {
+            throw new BizException("工单不存在", 404);
+        }
+        if (ticket.getStatus() != workStatus.PROCESSING) {
+            throw new BizException("当前工单状态不允许提交整改结果", 409);
+        }
+        if (canHandleTicket(ticket, userId, role)) {
+            throw new BizException("无权处理该工单", 403);
+        }
+
+        String content = request.getReply().strip();
+        TransactionTemplate transactionTemplate = new TransactionTemplate(transactionManager);
+        transactionTemplate.executeWithoutResult(status -> {
+            int rows = ticketMapper.submitReviewTicket(ticketId, request.getVersion(), content);
+            if (rows == 0) {
+                throw new BizException("工单状态已变化或版本已更新，请刷新后重试", 409);
+            }
+            insertStatusLog(ticketId, workStatus.PROCESSING.name(), workStatus.PENDING_REVIEW.name(),
+                    userId, role, content);
+        });
+
+        sendTicketNotice(ticket.getCreatorId(), ticketId, "整改结果已提交，请复核", content);
+        return Result.successMessage("提交成功");
+    }
+
+    @Override
+    public Result<Void> verifyTicket(Long userId, StudentVerifyDTO request, Long ticketId) {
+        // 按"工单存在 → 是否本人（排除管理员/工作人员代复核）→ 是否 PENDING_REVIEW（防重复复核 409）"顺序判定
+        Ticket ticket = ticketMapper.selectOneById(ticketId);
+        if (ticket == null) {
+            throw new BizException("工单不存在", 404);
+        }
+        if (!Objects.equals(ticket.getCreatorId(), userId)) {
+            throw new BizException("仅工单创建人可以复核", 403);
+        }
+        if (ticket.getStatus() != workStatus.PENDING_REVIEW) {
+            throw new BizException("仅待复核状态的工单可复核，请勿重复操作", 409);
+        }
+
+        String result = request.getResult();
+        switch (result) {
+            case "PASS" -> passResult(request.getVersion(), request.getComment(), ticket, userId);
+            case "RETURN" -> returnResult(request.getVersion(), request.getComment(), ticket, userId);
+            default -> throw new BizException("复核结果只支持PASS或RETURN", 400);
+        }
+        return Result.successMessage("PASS".equals(result) ? "复核通过" : "已退回整改");
+    }
+
+    private void returnResult(Long version, String comment, Ticket ticket, Long userId) {
+        // RETURN 时 comment 必填最少 2 字（strip 后判断，DTO @Size(min=2) 挡不住纯空格）
+        String text = comment == null ? "" : comment.strip();
+        if (text.length() < 2) {
+            throw new BizException("退回整改时复核说明必填，最少2字", 400);
+        }
+        TransactionTemplate transactionTemplate = new TransactionTemplate(transactionManager);
+        transactionTemplate.executeWithoutResult(status -> {
+            int rows = ticketMapper.returnTicket(ticket.getId(), version);
+            if (rows == 0) {
+                throw new BizException("工单状态已变化或版本冲突", 409);
+            }
+            insertStatusLog(ticket.getId(), workStatus.PENDING_REVIEW.name(), workStatus.PROCESSING.name(),
+                    userId, "USER", text);
+        });
+        // 文档 11.8：RETURN 通知"处理人"继续整改（不是通知创建人）
+        if (ticket.getAssigneeId() != null) {
+            sendTicketNotice(ticket.getAssigneeId(), ticket.getId(), "复核被退回，请继续整改", text);
+        } else {
+            notifyWindowStaff(ticket.getWindowId(), ticket.getId(), "工单复核被退回，请窗口继续整改", text);
+        }
+    }
+
+    private void passResult(Long version, String comment, Ticket ticket, Long userId) {
+        String text = (comment == null || comment.isBlank()) ? "复核通过" : comment.strip();
+        TransactionTemplate transactionTemplate = new TransactionTemplate(transactionManager);
+        transactionTemplate.executeWithoutResult(status -> {
+            int rows = ticketMapper.passTicket(ticket.getId(), version);
+            if (rows == 0) {
+                throw new BizException("工单状态已变化或版本冲突", 409);
+            }
+            insertStatusLog(ticket.getId(), workStatus.PENDING_REVIEW.name(), workStatus.COMPLETED.name(),
+                    userId, "USER", text);
+        });
+        knowledgeAsyncService.syncTicketAfterCommit(ticket.getId());
+        // 通知处理人复核已通过（工单完结）
+        sendTicketNotice(ticket.getAssigneeId(), ticket.getId(), "复核通过，工单已完成", text);
+    }
+
+    /**
+     * 11.9 管理员强制关闭：非终态→CLOSED，状态日志 + 审计日志同事务；提交后通知创建人和负责窗口。
+     */
+    @Override
+    public Result<Void> closeTicket(Long ticketId, CloseTicketDTO request, Long adminId) {
+        Ticket ticket = ticketMapper.selectOneById(ticketId);
+        if (ticket == null) {
+            throw new BizException("工单不存在", 404);
+        }
+        if (ticket.getStatus() == workStatus.COMPLETED || ticket.getStatus() == workStatus.CLOSED) {
+            throw new BizException("工单已处于终态，不能继续关闭", 409);
+        }
+        String reason = request.getReason().strip();
+        String fromStatus = ticket.getStatus().name();
+
+        TransactionTemplate transactionTemplate = new TransactionTemplate(transactionManager);
+        transactionTemplate.executeWithoutResult(status -> {
+            int rows = ticketMapper.closeTicket(ticketId, request.getVersion(), reason);
+            if (rows == 0) {
+                throw new BizException("工单状态已变化或版本冲突", 409);
+            }
+            insertStatusLog(ticketId, fromStatus, workStatus.CLOSED.name(), adminId, "ADMIN", reason);
+
+            User admin = userMapper.selectOneById(adminId);
+            AuditLog auditLog = new AuditLog();
+            auditLog.setOperatorId(adminId);
+            auditLog.setOperatorNickname(admin == null ? "" : admin.getNickname());
+            auditLog.setAction("TICKET_CLOSE");
+            auditLog.setTargetType("TICKET");
+            auditLog.setTargetId(ticketId);
+            auditLog.setReason(reason);
+            auditLog.setRequestId("");
+            auditLogMapper.insert(auditLog);
+        });
+
+        knowledgeAsyncService.syncTicketAfterCommit(ticketId);
+        // 提交后通知：创建人 + 负责窗口工作人员（失败只记日志）
+        sendTicketNotice(ticket.getCreatorId(), ticketId, "工单已被管理员关闭", reason);
+        notifyWindowStaff(ticket.getWindowId(), ticketId, "工单已被管理员关闭：" + ticket.getTicketNo(), reason);
+        return Result.successMessage("工单已关闭");
+    }
+
+    /**
+     * 11.10 查询工单状态日志：权限与工单详情一致，按创建时间升序返回。
+     */
+    @Override
+    public Result<List<TicketLogItem>> listTicketLogs(Long ticketId, Long userId, String role) {
+        checkTicketAccess(ticketId, userId, role);
+        return Result.success(ticketLogMapper.selectTicketLogs(ticketId));
+    }
+
+    private void checkTicketAccess(Long ticketId, Long userId, String role) {
+        Ticket t = ticketMapper.selectOneById(ticketId);
+        if (t == null) {
+            throw new BizException("工单不存在", 404);
+        }
+        boolean allowed = switch (role) {
+            case "ADMIN" -> true;
+            case "USER" -> Objects.equals(t.getCreatorId(), userId);
+            case "CANTEEN" -> t.getWindowId() != null && windowStaffMapper.selectCountByQuery(
+                    QueryWrapper.create()
+                            .where(WindowStaff::getUserId).eq(userId)
+                            .and(WindowStaff::getWindowId).eq(t.getWindowId())) > 0;
+            default -> false;
+        };
+        if (!allowed) {
+            throw new BizException("无权查看该工单", 403);
+        }
+    }
+
+    /**
+     * 11.6/11.7 权限：当前处理人、同窗口授权工作人员或 ADMIN。
+     */
+    private boolean canHandleTicket(Ticket ticket, Long userId, String role) {
+        if ("ADMIN".equals(role)) {
+            return true;
+        }
+        if (Objects.equals(ticket.getAssigneeId(), userId)) {
+            return true;
+        }
+        if (ticket.getWindowId() != null) {
+            return windowStaffMapper.selectCountByQuery(QueryWrapper.create()
+                    .where(WindowStaff::getUserId).eq(userId)
+                    .and(WindowStaff::getWindowId).eq(ticket.getWindowId())) > 0;
+        }
+        return false;
+    }
+
+    private void insertStatusLog(Long ticketId, String fromStatus, String toStatus,
+                                 Long operatorId, String operatorRole, String comment) {
+        TicketLog logEntry = new TicketLog();
+        logEntry.setTicketId(ticketId);
+        logEntry.setFromStatus(fromStatus);
+        logEntry.setToStatus(toStatus);
+        logEntry.setOperatorId(operatorId);
+        logEntry.setOperatorRole(operatorRole);
+        logEntry.setComment(comment);
+        ticketLogMapper.insert(logEntry);
     }
 
     private void insertAcceptLog(Long ticketId, String operatorRole, Long operatorId, String reply) {
@@ -359,10 +614,13 @@ public class TicketServiceImpl implements TicketService {
         ticketLogMapper.insert(logEntry);
     }
 
-    private void notifyTicketCreator(Long creatorId, Long ticketId, String statusText, String reply) {
+    private void sendTicketNotice(Long recipientId, Long ticketId, String statusText, String reply) {
+        if (recipientId == null) {
+            return;
+        }
         try {
             Notification notice = new Notification();
-            notice.setRecipientId(creatorId);            // 接收人 = 工单创建人（ticket.getCreatorId()）
+            notice.setRecipientId(recipientId);
             notice.setType("TICKET_STATUS");             // 实体注释规定的类型之一：工单状态通知
             notice.setTitle("你的工单有新进展：" + statusText);
             notice.setContent("处理说明：" + reply);       // 受理说明/进展说明，给本人看没敏感问题
@@ -371,11 +629,9 @@ public class TicketServiceImpl implements TicketService {
             // readAt 不 set，保持 null = 未读；createdAt 由数据库默认填充
             notificationMapper.insert(notice);
         } catch (Exception e) {
-            // 文档硬规定：通知失败不能影响已提交的工单/业务操作，只记日志
-            log.warn("通知工单创建人失败, creatorId={}, ticketId={}", creatorId, ticketId, e);
+            log.warn("发送工单通知失败, recipientId={}, ticketId={}", recipientId, ticketId, e);
         }
     }
-
 
     private PageBean<TicketItem> emptyPageBean(Integer pageNum, Integer pageSize) {
         PageBean<TicketItem> pageBean = new PageBean<>();

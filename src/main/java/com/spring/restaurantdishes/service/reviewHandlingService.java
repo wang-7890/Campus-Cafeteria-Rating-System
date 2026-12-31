@@ -3,7 +3,7 @@ package com.spring.restaurantdishes.service;
 import com.spring.restaurantdishes.model.DTO.AdminGetReviews;
 import com.spring.restaurantdishes.model.DTO.AuditReviewRequest;
 import com.spring.restaurantdishes.model.DTO.ReplyRequest;
-import com.spring.restaurantdishes.model.DTO.reportReviewRequest;
+import com.spring.restaurantdishes.model.DTO.ReportReviewRequest;
 import com.spring.restaurantdishes.model.Result;
 import com.spring.restaurantdishes.model.PageBean;
 import com.spring.restaurantdishes.model.VO.AdminReviewItem;
@@ -14,7 +14,7 @@ import java.util.Map;
 
 public interface reviewHandlingService {
     //8.1评价举报
-    Result<Map<String, Long>> report(Long reviewId, reportReviewRequest request,Long userId);
+    Result<Map<String, Long>> report(Long reviewId, ReportReviewRequest request, Long userId);
 
     Result<List<ReviewReplyItem>> getReplies(Long reviewId);
 

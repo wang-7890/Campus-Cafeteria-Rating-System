@@ -1,7 +1,10 @@
 package com.spring.restaurantdishes.Interceptor;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.spring.restaurantdishes.Mapper.userMapper;
+import com.spring.restaurantdishes.model.DataBase.User;
 import com.spring.restaurantdishes.model.Result;
+import com.spring.restaurantdishes.model.enums.userStatus;
 import com.spring.restaurantdishes.utils.JwtUtil;
 import com.spring.restaurantdishes.utils.threadLocalUtils;
 import jakarta.servlet.http.HttpServletRequest;
@@ -13,6 +16,7 @@ import org.springframework.web.servlet.HandlerInterceptor;
 import com.auth0.jwt.interfaces.DecodedJWT;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Objects;
 
 
 @Component
@@ -21,6 +25,8 @@ public class loginInterceptor implements HandlerInterceptor {
     private StringRedisTemplate redisTemplate;
     @Autowired
     private ObjectMapper objectMapper;
+    @Autowired
+    private userMapper userMapper;
     @Override
     public boolean preHandle(
             HttpServletRequest request,
@@ -53,9 +59,21 @@ public class loginInterceptor implements HandlerInterceptor {
                 throw new RuntimeException("登录状态不存在或已过期");
             }
 
+            Long userId = Long.valueOf(jwt.getSubject());
+            Map<?, ?> sessionData = objectMapper.readValue(session, Map.class);
+            Object sessionUserId = sessionData.get("userId");
+            if (sessionUserId == null || !Objects.equals(userId, Long.valueOf(sessionUserId.toString()))) {
+                throw new RuntimeException("Token 与登录状态不匹配");
+            }
+            User currentUser = userMapper.selectOneById(userId);
+            if (currentUser == null || currentUser.getStatus() != userStatus.ENABLED) {
+                throw new RuntimeException("账号不存在或已被禁用");
+            }
+
             Map<String, Object> claims = new HashMap<>();
-            claims.put("userId", Long.valueOf(jwt.getSubject()));
-            claims.put("role", jwt.getClaim("role").asString());
+            claims.put("userId", userId);
+            // 权限以数据库当前角色为准，避免旧 Token 保留已经变更的角色。
+            claims.put("role", currentUser.getRole());
             claims.put("jti", jti);
 
             threadLocalUtils.set(claims);

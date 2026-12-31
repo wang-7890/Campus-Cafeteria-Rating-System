@@ -2,6 +2,7 @@ package com.spring.restaurantdishes.Mapper;
 
 import com.mybatisflex.core.BaseMapper;
 import com.spring.restaurantdishes.model.VO.AdminReviewItem;
+import com.spring.restaurantdishes.model.VO.DishTrendDayVO;
 import com.spring.restaurantdishes.model.VO.MyReviewItem;
 import com.spring.restaurantdishes.model.VO.ReviewItem;
 import com.spring.restaurantdishes.model.DataBase.Review;
@@ -12,6 +13,7 @@ import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Update;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 @Mapper
@@ -90,7 +92,7 @@ public interface ReviewMapper extends BaseMapper<Review> {
             "<if test='reportStatus != null'>AND EXISTS (SELECT 1 FROM review_report rp WHERE rp.review_id = r.id AND rp.status = #{reportStatus})</if> " +
             "<if test='canteenId != null'>AND d.canteen_id = #{canteenId}</if> " +
             "<if test='windowId != null'>AND d.window_id = #{windowId}</if> " +
-            "<if test='startDate != null'>AND r.created_at &gt;= #{startDate}</if> " +
+            "<if test='startDate != null'>AND r.created_at &gt;= CAST(#{startDate} AS TIMESTAMP)</if> " +
             "<if test='endDate != null'>AND r.created_at &lt; CAST(#{endDate} AS TIMESTAMP) + INTERVAL '1 day'</if> " +
             "</script>")
     long countAdminReviews(@Param("keyword") String keyword,
@@ -114,7 +116,7 @@ public interface ReviewMapper extends BaseMapper<Review> {
             "<if test='reportStatus != null'>AND EXISTS (SELECT 1 FROM review_report rp WHERE rp.review_id = r.id AND rp.status = #{reportStatus})</if> " +
             "<if test='canteenId != null'>AND d.canteen_id = #{canteenId}</if> " +
             "<if test='windowId != null'>AND d.window_id = #{windowId}</if> " +
-            "<if test='startDate != null'>AND r.created_at &gt;= #{startDate}</if> " +
+            "<if test='startDate != null'>AND r.created_at &gt;= CAST(#{startDate} AS TIMESTAMP)</if> " +
             "<if test='endDate != null'>AND r.created_at &lt; CAST(#{endDate} AS TIMESTAMP) + INTERVAL '1 day'</if> " +
             "ORDER BY r.created_at DESC, r.id DESC " +
             "LIMIT #{size} OFFSET #{offset}" +
@@ -128,5 +130,22 @@ public interface ReviewMapper extends BaseMapper<Review> {
                                            @Param("endDate") String endDate,
                                            @Param("offset") int offset,
                                            @Param("size") int size);
+
+    /**
+     * 13.1 菜品评分趋势（PG 标准 SQL）：按自然日分组，只统计 VISIBLE 评价。
+     * 维度评分允许部分评价未填，AVG 自动忽略 NULL；COALESCE 兜底无数据时各项为 0。
+     */
+    @Select("SELECT TO_CHAR(r.created_at, 'YYYY-MM-DD') AS date, " +
+            "COALESCE(ROUND(AVG(r.rating), 1), 0) AS avgRating, " +
+            "COUNT(*) AS reviewCount, " +
+            "COALESCE(ROUND(AVG(r.taste_rating), 1), 0) AS tasteAvg, " +
+            "COALESCE(ROUND(AVG(r.portion_rating), 1), 0) AS portionAvg, " +
+            "COALESCE(ROUND(AVG(r.value_rating), 1), 0) AS valueAvg " +
+            "FROM review r " +
+            "WHERE r.dish_id = #{dishId} AND r.status = 'VISIBLE' AND r.created_at >= #{startDate} " +
+            "GROUP BY TO_CHAR(r.created_at, 'YYYY-MM-DD') " +
+            "ORDER BY TO_CHAR(r.created_at, 'YYYY-MM-DD') ASC")
+    List<DishTrendDayVO> selectDailyTrend(@Param("dishId") Long dishId,
+                                          @Param("startDate") LocalDateTime startDate);
 
 }

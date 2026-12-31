@@ -8,7 +8,7 @@ import lombok.Data;
 @Data
 public class UpdateDishSupplyDTO {
     @NotNull(message = "供应状态不能为空")
-    @Pattern(regexp = "AVALIBALE|SOLD_OUT")
+    @Pattern(regexp = "AVAILABLE|SOLD_OUT")
     private String supplyStatus;
     private String supplyDate;
     @Pattern(regexp = "BREAKFAST|LUNCH|DINNER|ALL_DAY")

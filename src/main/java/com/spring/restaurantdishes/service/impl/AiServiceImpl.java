@@ -101,7 +101,7 @@ public class AiServiceImpl implements AiService {
                     return Result.success(aiSummary);
                 }
             }
-        } catch (JsonProcessingException e) {
+        } catch (JsonProcessingException | org.springframework.dao.DataAccessException e) {
             log.warn("AI 总结缓存读取失败, dishId={}, 回源生成", id, e);
         }
         QueryWrapper queryWrapper = QueryWrapper.create().where(Dish::getId).eq(id).and(Dish::getStatus).eq(1);
@@ -109,7 +109,10 @@ public class AiServiceImpl implements AiService {
         if(dish == null){
             throw new BizException("菜品不存在或已下架", 404);
         }
-        QueryWrapper wrapper = QueryWrapper.create().where(Review::getDishId).eq(id).orderBy(Review::getCreatedAt,false).limit(50);
+        QueryWrapper wrapper = QueryWrapper.create()
+                .where(Review::getDishId).eq(id)
+                .and(Review::getStatus).eq(com.spring.restaurantdishes.model.enums.reviewStatus.VISIBLE)
+                .orderBy(Review::getCreatedAt,false).limit(50);
         List<Review> reviewList = reviewMapper.selectListByQueryAs(wrapper, Review.class);
         if (reviewList == null || reviewList.isEmpty()) {
             throw new BizException("该菜品暂无评价，无法生成总结", 404);

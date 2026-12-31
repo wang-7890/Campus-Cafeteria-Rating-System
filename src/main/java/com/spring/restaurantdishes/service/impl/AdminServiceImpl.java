@@ -53,6 +53,8 @@ public class AdminServiceImpl implements AdminService {
     private CanteenWindowMapper canteenWindowMapper;
     @Autowired
     private StringRedisTemplate stringRedisTemplate;
+    @Autowired
+    private com.spring.restaurantdishes.service.KnowledgeAsyncService knowledgeAsyncService;
 
     @Override
     public Result<PageBean<Dish>> getDishesDetail(AdminGetDishes adminGetDishes) {
@@ -205,6 +207,7 @@ public class AdminServiceImpl implements AdminService {
         if (dish.getStatus() == 1) {
             dishService.syncNewDishHotList(dish);
         }
+        knowledgeAsyncService.syncDishAfterCommit(dish.getId());
         return result;
     }
 
@@ -239,6 +242,7 @@ public class AdminServiceImpl implements AdminService {
             log.warn("菜品详情缓存删除失败, dishId={}, 由缓存TTL兜底", id, exception);
         }
         syncHotDishList(dishMapper.selectOneById(id));
+        knowledgeAsyncService.syncDishAfterCommit(id);
         return result;
     }
 
@@ -267,6 +271,7 @@ public class AdminServiceImpl implements AdminService {
         }
         dish.setStatus(0);
         syncHotDishList(dish);
+        knowledgeAsyncService.syncDishAfterCommit(id);
         return result;
     }
 
@@ -296,7 +301,7 @@ public class AdminServiceImpl implements AdminService {
             }
             stringRedisTemplate.opsForZSet().add("canteen:hot:dishes", tuples);
         } catch (Exception exception) {
-            log.warn("热门榜懒重建失败, 本次直接返回MySQL查询结果", exception);
+            log.warn("热门榜懒重建失败, 本次直接返回PostgreSQL查询结果", exception);
         }
     }
 

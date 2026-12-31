@@ -6,7 +6,7 @@ import com.spring.restaurantdishes.exception.BizException;
 import com.spring.restaurantdishes.model.DTO.AdminGetReviews;
 import com.spring.restaurantdishes.model.DTO.AuditReviewRequest;
 import com.spring.restaurantdishes.model.DTO.ReplyRequest;
-import com.spring.restaurantdishes.model.DTO.reportReviewRequest;
+import com.spring.restaurantdishes.model.DTO.ReportReviewRequest;
 import com.spring.restaurantdishes.model.DataBase.*;
 import com.spring.restaurantdishes.model.PageBean;
 import com.spring.restaurantdishes.model.Result;
@@ -54,6 +54,8 @@ public class reviewHandlingServiceImpl implements reviewHandlingService {
     private AuditLogMapper auditLogMapper;
     @Autowired
     private StringRedisTemplate stringRedisTemplate;
+    @Autowired
+    private com.spring.restaurantdishes.service.KnowledgeAsyncService knowledgeAsyncService;
 
     private static final String HOT_DISHES_KEY = "canteen:hot:dishes";
 
@@ -63,7 +65,7 @@ public class reviewHandlingServiceImpl implements reviewHandlingService {
      * 举报记录与管理员待办通知在同一事务写入。
      */
     @Override
-    public Result<Map<String, Long>> report(Long reviewId, reportReviewRequest request, Long userId) {
+    public Result<Map<String, Long>> report(Long reviewId, ReportReviewRequest request, Long userId) {
         // description 可空：先判空再 strip；OTHER 时必填且最少 2 字（上界 300 由 @Size 兜住）
         String description = request.getDescription() == null ? "" : request.getDescription().strip();
         if ("OTHER".equals(request.getReasonType()) && description.length() < 2) {
@@ -85,30 +87,33 @@ public class reviewHandlingServiceImpl implements reviewHandlingService {
         }
 
         TransactionTemplate transactionTemplate = new TransactionTemplate(transactionManager);
-        return transactionTemplate.execute(status -> {
-            ReviewReport report = new ReviewReport();
-            report.setReviewId(reviewId);
-            report.setDescription(description);
-            report.setReporterId(userId);
-            report.setStatus(reportStatus.PENDING);
-            report.setReasonType(request.getReasonType());
-            reviewReportMapper.insert(report);
+        try {
+            return transactionTemplate.execute(status -> {
+                ReviewReport report = new ReviewReport();
+                report.setReviewId(reviewId);
+                report.setDescription(description);
+                report.setReporterId(userId);
+                report.setStatus(reportStatus.PENDING);
+                report.setReasonType(request.getReasonType());
+                reviewReportMapper.insert(report);
 
-            // 向全部管理员生成内部待办（举报人身份不对外展示，不向被举报人发通知）
-            List<User> admins = userMapper.selectListByQuery(
-                    QueryWrapper.create().where(User::getRole).eq("ADMIN"));
-            for (User admin : admins) {
-                Notification notice = new Notification();
-                notice.setRecipientId(admin.getId());
-                notice.setType("REVIEW_AUDIT");
-                notice.setTitle("新的评价举报待处理");
-                notice.setContent("举报类型：" + request.getReasonType());
-                notice.setBizType("REPORT");
-                notice.setBizId(report.getId());
-                notificationMapper.insert(notice);
-            }
-            return Result.success(Map.of("reportId", report.getId()));
-        });
+                List<User> admins = userMapper.selectListByQuery(
+                        QueryWrapper.create().where(User::getRole).eq("ADMIN"));
+                for (User admin : admins) {
+                    Notification notice = new Notification();
+                    notice.setRecipientId(admin.getId());
+                    notice.setType("REVIEW_AUDIT");
+                    notice.setTitle("新的评价举报待处理");
+                    notice.setContent("举报类型：" + request.getReasonType());
+                    notice.setBizType("REPORT");
+                    notice.setBizId(report.getId());
+                    notificationMapper.insert(notice);
+                }
+                return Result.success(Map.of("reportId", report.getId()));
+            });
+        } catch (org.springframework.dao.DuplicateKeyException e) {
+            throw new BizException("你已举报过该评价，请等待处理", 409);
+        }
     }
 
     @Override
@@ -162,6 +167,13 @@ public class reviewHandlingServiceImpl implements reviewHandlingService {
         ReviewReply reply = new ReviewReply();
         TransactionTemplate transactionTemplate = new TransactionTemplate(transactionManager);
         transactionTemplate.execute(status -> {
+                    // 与删除评价共用菜品锁，避免回复已删除但其向量 ID 未进入清理列表。
+                    dishMapper.selectOneByQueryAs(QueryWrapper.create()
+                            .where(Dish::getId).eq(review.getDishId()).forUpdate(), Dish.class);
+                    Review current = reviewMapper.selectOneById(reviewId);
+                    if (current == null || current.getStatus() != reviewStatus.VISIBLE) {
+                        throw new BizException("评价不存在", 404);
+                    }
                     reply.setReviewId(reviewId);
                     reply.setReplierId(userId);
                     reply.setReplierRole(role);
@@ -170,6 +182,7 @@ public class reviewHandlingServiceImpl implements reviewHandlingService {
                     return null;
                 }
         );
+        knowledgeAsyncService.syncReplyAfterCommit(reply.getId());
         try{
             Notification notice = new Notification();
             notice.setRecipientId(review.getUserId());
@@ -290,6 +303,10 @@ public class reviewHandlingServiceImpl implements reviewHandlingService {
             log.warn("审核后缓存清理失败, reviewId={}", reviewId, e);
         }
         syncHotDishes(target.getDishId());
+        knowledgeAsyncService.syncReviewAfterCommit(reviewId);
+        reviewReplyMapper.selectListByQuery(QueryWrapper.create()
+                        .where(ReviewReply::getReviewId).eq(reviewId))
+                .forEach(reply -> knowledgeAsyncService.syncReplyAfterCommit(reply.getId()));
 
         // 隐藏时通知评价作者（不公开举报人信息），失败只告警
         if (hide) {
@@ -331,7 +348,7 @@ public class reviewHandlingServiceImpl implements reviewHandlingService {
             stringRedisTemplate.opsForZSet()
                     .add(HOT_DISHES_KEY, String.valueOf(dishId), hotScore(dish));
         } catch (Exception e) {
-            log.warn("热门榜同步失败, dishId={}, 需依赖定时全量校准恢复", dishId, e);
+            log.warn("热门榜同步失败, dishId={}, 需依赖后续全量重建恢复", dishId, e);
         }
     }
 

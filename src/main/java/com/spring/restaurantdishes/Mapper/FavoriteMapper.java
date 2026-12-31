@@ -24,4 +24,8 @@ public interface FavoriteMapper extends BaseMapper<Favorite> {
     @Select("SELECT COUNT(*) FROM favorite WHERE user_id = #{userId}")
     long countUserFavorites(@Param("userId") Long userId);
 
+    @org.apache.ibatis.annotations.Insert("INSERT INTO favorite (user_id, dish_id) " +
+            "VALUES (#{userId}, #{dishId}) ON CONFLICT (user_id, dish_id) DO NOTHING")
+    int insertIgnore(@Param("userId") Long userId, @Param("dishId") Long dishId);
+
 }

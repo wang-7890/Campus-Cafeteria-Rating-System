@@ -20,10 +20,8 @@ import com.spring.restaurantdishes.model.VO.PreferenceVo;
 import com.spring.restaurantdishes.service.FavoritesService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.StringUtils;
 
 import java.util.ArrayList;
@@ -51,18 +49,9 @@ public class FavoritesServiceImpl implements FavoritesService {
         if (dish == null || dish.getStatus() == 0) {
             throw new BizException("菜品不存在或已下架", 404);
         }
-        TransactionTemplate transactionTemplate = new TransactionTemplate(transactionManager);
-        return transactionTemplate.execute(status -> {
-            try {
-                Favorite favorite = new Favorite();
-                favorite.setUserId(userId);
-                favorite.setDishId(dish.getId());
-                favoriteMapper.insert(favorite);
-            } catch (DuplicateKeyException e) {
-                // uk_user_dish 冲突 = 已收藏过，幂等视为成功（不能交给全局 409 处理）
-            }
-            return Result.success();
-        });
+        // 单语句幂等写入，避免 PostgreSQL 唯一键冲突导致整个事务进入 aborted 状态。
+        favoriteMapper.insertIgnore(userId, dish.getId());
+        return Result.success();
     }
 
     @Override
@@ -157,6 +146,7 @@ public class FavoritesServiceImpl implements FavoritesService {
     /** 字符串列表清洗：strip、去空白元素、去重；超 5 个或单条超长返回 null */
     private List<String> cleanList(List<String> raw, int maxLen) {
         List<String> list = raw.stream()
+                .filter(java.util.Objects::nonNull)
                 .map(String::strip)
                 .filter(s -> !s.isEmpty())
                 .distinct()

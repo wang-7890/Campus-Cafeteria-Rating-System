@@ -68,6 +68,7 @@ public class userServiceImpl implements userService {
         try {
             redisTemplate.opsForValue().set("canteen:session:" + jti, objectMapper.writeValueAsString(session),
                     Duration.ofHours(2));
+            redisTemplate.opsForSet().add("canteen:user-sessions:" + user.getId(), jti);
         } catch (JsonProcessingException exception) {
             throw new IllegalStateException("登录会话保存失败", exception);
         }
@@ -85,7 +86,9 @@ public class userServiceImpl implements userService {
     public void logout() {
         Map<String, Object> map = threadLocalUtils.get();
         String jti = (String) map.get("jti");
+        Long userId = (Long) map.get("userId");
         redisTemplate.delete("canteen:session:" + jti);
+        redisTemplate.opsForSet().remove("canteen:user-sessions:" + userId, jti);
     }
 
     @Override

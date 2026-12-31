@@ -1,6 +1,7 @@
 package com.spring.restaurantdishes.model.DataBase;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.mybatisflex.annotation.Column;
 import com.mybatisflex.annotation.Id;
 import com.mybatisflex.annotation.KeyType;
 import com.mybatisflex.annotation.Table;
@@ -32,4 +33,6 @@ public class User {
 
     /** 最近一次登录时间 */
     private LocalDateTime lastLoginAt;
+    @Column(onInsertValue = "now()")
+    private LocalDateTime createdAt;
 }

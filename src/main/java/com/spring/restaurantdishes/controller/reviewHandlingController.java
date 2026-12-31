@@ -4,7 +4,7 @@ import com.spring.restaurantdishes.exception.BizException;
 import com.spring.restaurantdishes.model.DTO.AdminGetReviews;
 import com.spring.restaurantdishes.model.DTO.AuditReviewRequest;
 import com.spring.restaurantdishes.model.DTO.ReplyRequest;
-import com.spring.restaurantdishes.model.DTO.reportReviewRequest;
+import com.spring.restaurantdishes.model.DTO.ReportReviewRequest;
 import com.spring.restaurantdishes.model.PageBean;
 import com.spring.restaurantdishes.model.Result;
 import com.spring.restaurantdishes.model.VO.AdminReviewItem;
@@ -32,7 +32,7 @@ public class reviewHandlingController {
     //8.1举报评价
     @PostMapping("/reviews/{id}/reports")
     public Result<Map<String, Long>> reportReviews(@PathVariable("id") Long reviewId,
-                                                   @Validated @RequestBody reportReviewRequest request) {
+                                                   @Validated @RequestBody ReportReviewRequest request) {
         Map<String, Object> claims = threadLocalUtils.get();
         if (!"USER".equals(claims.get("role"))) {
             throw new BizException("仅普通用户可以举报", 403);

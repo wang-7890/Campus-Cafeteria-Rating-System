@@ -1,22 +1,18 @@
 package com.spring.restaurantdishes.controller;
 
 import com.spring.restaurantdishes.exception.BizException;
-import com.spring.restaurantdishes.model.DTO.AcceptTicketDTO;
-import com.spring.restaurantdishes.model.DTO.CreateTicketDTO;
-import com.spring.restaurantdishes.model.DTO.GetTicketsDTO;
-import com.spring.restaurantdishes.model.DataBase.Ticket;
+import com.spring.restaurantdishes.model.DTO.*;
 import com.spring.restaurantdishes.model.PageBean;
 import com.spring.restaurantdishes.model.Result;
 import com.spring.restaurantdishes.model.VO.TicketItem;
+import com.spring.restaurantdishes.model.VO.TicketLogItem;
 import com.spring.restaurantdishes.service.TicketService;
 import com.spring.restaurantdishes.utils.threadLocalUtils;
-import jakarta.validation.constraints.Max;
-import jakarta.validation.constraints.Min;
-import jakarta.validation.constraints.NotBlank;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.List;
 import java.util.Map;
 
 @RestController
@@ -58,6 +54,67 @@ public class TicketController {
         Long userId = (Long) claims.get("userId");
         String role = (String) claims.get("role");
         return ticketService.acceptTicket(request.getReply(), request.getVersion(), userId, role, ticketId);
+    }
+
+    //11.6 更新处理进展
+    @PutMapping("/tickets/{id}/progress")
+    public Result<Void> updateProgress(@PathVariable("id") Long ticketId,
+                                       @Validated @RequestBody TicketReplyDTO request) {
+        Map<String, Object> claims = threadLocalUtils.get();
+        Long userId = (Long) claims.get("userId");
+        String role = (String) claims.get("role");
+        return ticketService.updateProgress(request, ticketId, userId, role);
+    }
+
+    //11.7 提交整改结果
+    @PutMapping("/tickets/{id}/submit-review")
+    public Result<Void> submitReview(@PathVariable("id") Long ticketId,
+                                     @Validated @RequestBody TicketReplyDTO request) {
+        Map<String, Object> claims = threadLocalUtils.get();
+        Long userId = (Long) claims.get("userId");
+        String role = (String) claims.get("role");
+        return ticketService.submitReview(request, ticketId, userId, role);
+    }
+
+    @PutMapping("/tickets/{id}/verify")
+    public Result<Void> verifyTicket(@Validated @RequestBody StudentVerifyDTO request,@PathVariable("id")Long ticketId){
+        Map<String, Object> claims = threadLocalUtils.get();
+        Long userId = (Long) claims.get("userId");
+        return ticketService.verifyTicket(userId,request,ticketId);
+    }
+
+    //11.9 管理员强制关闭工单
+    @PutMapping("/admin/tickets/{id}/close")
+    public Result<Void> closeTicket(@PathVariable("id") Long ticketId,
+                                    @Validated @RequestBody CloseTicketDTO request) {
+        Long adminId = requireAdmin();
+        return ticketService.closeTicket(ticketId, request, adminId);
+    }
+
+    //11.10 查询工单状态日志（权限与工单详情一致）
+    @GetMapping("/tickets/{id}/logs")
+    public Result<List<TicketLogItem>> listTicketLogs(@PathVariable("id") Long ticketId) {
+        Map<String, Object> claims = threadLocalUtils.get();
+        Long userId = (Long) claims.get("userId");
+        String role = (String) claims.get("role");
+        return ticketService.listTicketLogs(ticketId, userId, role);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.spring.restaurantdishes.service.RagService ragService;
+
+    @PostMapping("/tickets/similar")
+    public Result<java.util.List<com.spring.restaurantdishes.model.ai.SimilarTicketItem>> similarTickets(
+            @RequestBody com.spring.restaurantdishes.model.ai.SimilarTicketRequest request) {
+        return Result.success(ragService.similarTickets(request));
+    }
+
+    private Long requireAdmin() {
+        Map<String, Object> claims = threadLocalUtils.get();
+        if (claims == null || !"ADMIN".equals(claims.get("role"))) {
+            throw new BizException("无管理员权限", 403);
+        }
+        return (Long) claims.get("userId");
     }
 
     private void isUser() {

@@ -60,6 +60,10 @@ public class ReviewServiceImpl implements ReviewService {
     private StringRedisTemplate stringRedisTemplate;
     @Autowired
     private PlatformTransactionManager transactionManager;
+    @Autowired
+    private com.spring.restaurantdishes.service.KnowledgeAsyncService knowledgeAsyncService;
+    @Autowired
+    private com.spring.restaurantdishes.Mapper.TicketMapper ticketMapper;
 
 
 
@@ -109,6 +113,7 @@ public class ReviewServiceImpl implements ReviewService {
 
         // 能走到这里说明事务已成功提交（错误分支都抛了异常），直接做提交后的缓存同步
         syncRedisAfterCommit(re.getDishId());
+        knowledgeAsyncService.syncReviewAfterCommit(reviewId);
         return result;
     }
 
@@ -122,10 +127,35 @@ public class ReviewServiceImpl implements ReviewService {
             throw new BizException("尝试删除他人评价", 403);
         }
 
-        Result<Void> result = getResult(reviewId, re);
+        TransactionTemplate transactionTemplate = new TransactionTemplate(transactionManager);
+        List<Long> replyIds = transactionTemplate.execute(status -> {
+            // 回复和工单创建也使用同一把锁，保证回复 ID 收集与业务删除口径一致。
+            lockDish(re.getDishId());
+            long linkedTickets = ticketMapper.selectCountByQuery(QueryWrapper.create()
+                    .where(Ticket::getReviewId).eq(reviewId));
+            if (linkedTickets > 0) {
+                throw new BizException("该评价已关联工单，不能删除", 409);
+            }
+            List<Long> ids = reviewReplyMapper.selectListByQuery(QueryWrapper.create()
+                            .where(ReviewReply::getReviewId).eq(reviewId))
+                    .stream().map(ReviewReply::getId).toList();
+            reviewTagMapper.deleteByQuery(
+                    QueryWrapper.create().where(ReviewTag::getReviewId).eq(reviewId));
+            reviewReplyMapper.deleteByQuery(
+                    QueryWrapper.create().where(ReviewReply::getReviewId).eq(reviewId));
+            reviewReportMapper.deleteByQuery(
+                    QueryWrapper.create().where(ReviewReport::getReviewId).eq(reviewId));
+            if (reviewMapper.deleteById(reviewId) == 0) {
+                throw new BizException("评价不存在", 404);
+            }
+            dishMapper.recomputeReviewStats(re.getDishId());
+            return ids;
+        });
 
         syncRedisAfterCommit(re.getDishId());
-        return result;
+        knowledgeAsyncService.deleteAfterCommit("REVIEW", reviewId);
+        replyIds.forEach(id -> knowledgeAsyncService.deleteAfterCommit("REPLY", id));
+        return Result.successMessage("删除成功");
     }
 
     /**
@@ -192,37 +222,9 @@ public class ReviewServiceImpl implements ReviewService {
             return Map.of("reviewId", newReview.getId());
         });
         syncRedisAfterCommit(dishId);
+        knowledgeAsyncService.syncReviewAfterCommit(result.get("reviewId"));
         return Result.success(result);
     }
-
-    private Result<Void> getResult(Long reviewId, Review re) {
-        TransactionTemplate transactionTemplate = new TransactionTemplate(transactionManager);
-        return transactionTemplate.execute(status -> {
-            // 锁定菜品行，防止并发删除时统计互相覆盖（菜品已下架不影响删除）
-            lockDish(re.getDishId());
-
-            // 子表外键均为 ON DELETE RESTRICT：先清理标签/回复/举报，再删评价（同事务）
-            reviewTagMapper.deleteByQuery(
-                    QueryWrapper.create().where(ReviewTag::getReviewId).eq(reviewId));
-            reviewReplyMapper.deleteByQuery(
-                    QueryWrapper.create().where(ReviewReply::getReviewId).eq(reviewId));
-            reviewReportMapper.deleteByQuery(
-                    QueryWrapper.create().where(ReviewReport::getReviewId).eq(reviewId));
-
-            int rows = reviewMapper.deleteById(reviewId);
-            if (rows == 0) {
-                // 兜底：评价在权限校验后被并发删除
-                //在查评价到删评价之间的时间可能会被另一个用户删除，需要再次判断
-                throw new BizException("评价不存在", 404);
-            }
-
-            // 删除后重算统计：无评价时 COALESCE/COUNT 使平均分归 0.0、评价数归 0
-            dishMapper.recomputeReviewStats(re.getDishId());
-
-            return Result.successMessage("删除成功");
-        });
-    }
-
 
     private Dish lockDish(Long dishId) {
         QueryWrapper wrapper = QueryWrapper.create()
@@ -265,7 +267,8 @@ public class ReviewServiceImpl implements ReviewService {
         if (raw == null) {
             return List.of();
         }
-        List<String> tags = raw.stream().map(String::strip).filter(s -> !s.isEmpty()).distinct().toList();
+        List<String> tags = raw.stream().filter(Objects::nonNull).map(String::strip)
+                .filter(s -> !s.isEmpty()).distinct().toList();
         if (tags.size() > 5 || tags.stream().anyMatch(t -> t.length() > 15)) {
             return null;
         }
@@ -310,7 +313,7 @@ public class ReviewServiceImpl implements ReviewService {
             stringRedisTemplate.opsForZSet().add(
                     HOT_DISHES_KEY, String.valueOf(dishId), hotScore(dish));
         } catch (Exception exception) {
-            log.error("热门榜同步失败, dishId={}, 需依赖定时全量校准恢复", dishId, exception);
+            log.error("热门榜同步失败, dishId={}, 需依赖后续全量重建恢复", dishId, exception);
         }
     }
 

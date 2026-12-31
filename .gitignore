@@ -1,9 +1,12 @@
 HELP.md
 
-# 本地数据库配置（每人自己维护，不提交）
+# 本地数据库和密钥配置（不提交）
 application-local.yml
+src/main/resources/application.yml
 
 target/
+models/
+model-files.json
 .mvn/wrapper/maven-wrapper.jar
 !**/src/main/**/target/
 !**/src/test/**/target/

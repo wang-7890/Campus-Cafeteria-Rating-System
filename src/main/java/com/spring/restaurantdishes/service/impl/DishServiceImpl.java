@@ -138,18 +138,30 @@ public class DishServiceImpl implements DishService {
                 .orderBy(Dish::getAvgRating,false)
                 .orderBy(Dish::getId,false)
                 .limit(size);
-        List<DishListItem> dishListItems = dishMapper.selectListByQueryAs(queryWrapper, DishListItem.class);
+        List<DishListItem> databaseResult = dishMapper.selectListByQueryAs(queryWrapper, DishListItem.class);
 
-        // 榜单 key 不存在时按 MySQL 全量懒重建热门榜 ZSET（数据库文档 6.3）；
-        // Redis 异常（含 hasKey 返回 null）不影响本次返回，直接使用 MySQL 查询结果
         try {
             if (!stringRedisTemplate.hasKey(HOT_DISHES_KEY)) {
                 rebuildHotList();
             }
+            Set<String> ids = stringRedisTemplate.opsForZSet().reverseRange(HOT_DISHES_KEY, 0, size - 1L);
+            if (ids != null && !ids.isEmpty()) {
+                List<Long> orderedIds = ids.stream().map(Long::valueOf).toList();
+                List<DishListItem> dishes = dishMapper.selectListByQueryAs(QueryWrapper.create()
+                        .where(Dish::getStatus).eq(1).and(Dish::getId).in(orderedIds), DishListItem.class);
+                Map<Long, DishListItem> byId = new java.util.HashMap<>();
+                dishes.forEach(dish -> byId.put(dish.getId(), dish));
+                List<DishListItem> cachedResult = orderedIds.stream().map(byId::get)
+                        .filter(java.util.Objects::nonNull).toList();
+                // 缓存条目不足说明可能存在下架或脏数据，回源保证结果完整。
+                if (cachedResult.size() == databaseResult.size()) {
+                    return cachedResult;
+                }
+            }
         } catch (Exception exception) {
-            log.warn("热门榜Redis操作失败, 本次直接返回MySQL查询结果", exception);
+            log.warn("热门榜 Redis 操作失败，本次直接返回 PostgreSQL 查询结果", exception);
         }
-        return dishListItems;
+        return databaseResult;
     }
     @Override
     public void syncNewDishHotList(Dish dish){
@@ -237,7 +249,7 @@ public class DishServiceImpl implements DishService {
                     return Result.success(cached);
                 }
             }
-        } catch (JsonProcessingException e) {
+        } catch (JsonProcessingException | org.springframework.dao.DataAccessException e) {
             log.warn("菜品详情缓存读取失败，dishId ={},回源数据库",id,e);
         }
 
@@ -248,7 +260,7 @@ public class DishServiceImpl implements DishService {
         }
         try {
             stringRedisTemplate.opsForValue().set("canteen:dish:detail:" + id,objectMapper.writeValueAsString(dishDetail),Duration.ofSeconds(1800));
-        } catch (JsonProcessingException e) {
+        } catch (JsonProcessingException | org.springframework.dao.DataAccessException e) {
             log.warn("菜品详情缓存读取失败，dishId ={},回源数据库",id,e);
         }
         return Result.success(dishDetail);
@@ -303,7 +315,7 @@ public class DishServiceImpl implements DishService {
             }
             stringRedisTemplate.opsForZSet().add(HOT_DISHES_KEY, tuples);
         } catch (Exception exception) {
-            log.warn("热门榜懒重建失败, 本次直接返回MySQL查询结果", exception);
+            log.warn("热门榜懒重建失败, 本次直接返回PostgreSQL查询结果", exception);
         }
     }
 

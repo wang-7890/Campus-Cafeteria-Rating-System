@@ -97,7 +97,12 @@
             <groupId>dev.langchain4j</groupId>
             <artifactId>langchain4j-open-ai-spring-boot-starter</artifactId>
         </dependency>
-        <!-- LangChain4j：pgvector 向量存储（RAG 知识库，复用虚拟机上的 PostgreSQL） -->
+        <!-- LangChain4j：本地 ONNX Embedding 模型，BGE-M3 在 Java 进程内运行 -->
+        <dependency>
+            <groupId>dev.langchain4j</groupId>
+            <artifactId>langchain4j-embeddings</artifactId>
+        </dependency>
+        <!-- LangChain4j：pgvector 向量存储（RAG 知识库，使用本地 PostgreSQL） -->
         <dependency>
             <groupId>dev.langchain4j</groupId>
             <artifactId>langchain4j-pgvector</artifactId>

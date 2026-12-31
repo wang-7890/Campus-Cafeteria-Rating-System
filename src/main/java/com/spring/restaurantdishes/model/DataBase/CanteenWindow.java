@@ -8,7 +8,7 @@ import lombok.Data;
 import java.time.LocalDateTime;
 
 /**
- * canteen_window 表实体（食堂窗口；window 是 MySQL 8 保留字，表名加前缀）
+ * canteen_window 表实体（食堂窗口；window 是 PostgreSQL 8 保留字，表名加前缀）
  */
 @Data
 @Table("canteen_window")

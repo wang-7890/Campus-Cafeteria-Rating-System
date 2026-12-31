@@ -78,7 +78,7 @@ public class CanteenAndWindows {
     }
 
     //9.8修改菜品供应状态
-    @GetMapping("/canteen/dishes/{id}/supply")
+    @PutMapping("/canteen/dishes/{id}/supply")
     public Result<Void> updateDishSupply(@PathVariable("id") Long dishId,@Validated @RequestBody UpdateDishSupplyDTO request ){
         Map<String, Object> claims = threadLocalUtils.get();
         if (claims == null || !"CANTEEN".equals(claims.get("role"))) {
