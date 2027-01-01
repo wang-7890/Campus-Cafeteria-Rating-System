@@ -56,6 +56,8 @@ public class reviewHandlingServiceImpl implements reviewHandlingService {
     private StringRedisTemplate stringRedisTemplate;
     @Autowired
     private com.spring.restaurantdishes.service.KnowledgeAsyncService knowledgeAsyncService;
+    @Autowired
+    private com.spring.restaurantdishes.service.ReviewAiAsyncService reviewAiAsyncService;
 
     private static final String HOT_DISHES_KEY = "canteen:hot:dishes";
 
@@ -304,6 +306,7 @@ public class reviewHandlingServiceImpl implements reviewHandlingService {
         }
         syncHotDishes(target.getDishId());
         knowledgeAsyncService.syncReviewAfterCommit(reviewId);
+        reviewAiAsyncService.analyzeAfterCommit(reviewId);
         reviewReplyMapper.selectListByQuery(QueryWrapper.create()
                         .where(ReviewReply::getReviewId).eq(reviewId))
                 .forEach(reply -> knowledgeAsyncService.syncReplyAfterCommit(reply.getId()));

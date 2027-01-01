@@ -29,16 +29,24 @@ public class AiRateLimiter {
     }
 
     public void checkSummaryRequest(String clientAddress) {
+        check("ai-summary", clientAddress, "AI 总结");
+    }
+
+    public void checkAdviceRequest(String adminKey) {
+        check("ai-advice", adminKey, "AI 管理建议");
+    }
+
+    private void check(String scene, String clientAddress, String label) {
         final Long count;
         try {
             count = redisTemplate.execute(INCREMENT_WITH_EXPIRE,
-                    List.of("canteen:rate:ai-summary:" + clientAddress), "60");
+                    List.of("canteen:rate:" + scene + ":" + clientAddress), "60");
         } catch (Exception e) {
             // 付费模型接口在限流组件不可用时默认拒绝，避免失去成本保护。
             throw new BizException("AI 服务暂时不可用，请稍后重试", 503);
         }
         if (count == null || count > limit) {
-            throw new BizException("AI 总结请求过于频繁，请稍后再试", 429);
+            throw new BizException(label + "请求过于频繁，请稍后再试", 429);
         }
     }
 }

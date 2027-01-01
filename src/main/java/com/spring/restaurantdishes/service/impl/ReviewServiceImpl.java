@@ -64,6 +64,10 @@ public class ReviewServiceImpl implements ReviewService {
     private com.spring.restaurantdishes.service.KnowledgeAsyncService knowledgeAsyncService;
     @Autowired
     private com.spring.restaurantdishes.Mapper.TicketMapper ticketMapper;
+    @Autowired
+    private com.spring.restaurantdishes.service.ReviewAiAsyncService reviewAiAsyncService;
+    @Autowired
+    private com.spring.restaurantdishes.service.IssueWarningService issueWarningService;
 
 
 
@@ -114,6 +118,7 @@ public class ReviewServiceImpl implements ReviewService {
         // 能走到这里说明事务已成功提交（错误分支都抛了异常），直接做提交后的缓存同步
         syncRedisAfterCommit(re.getDishId());
         knowledgeAsyncService.syncReviewAfterCommit(reviewId);
+        reviewAiAsyncService.analyzeAfterCommit(reviewId);
         return result;
     }
 
@@ -153,6 +158,11 @@ public class ReviewServiceImpl implements ReviewService {
         });
 
         syncRedisAfterCommit(re.getDishId());
+        try {
+            issueWarningService.refreshForDish(re.getDishId());
+        } catch (Exception e) {
+            log.warn("删除后的 AI 预警刷新失败, dishId={}, 由定时校准补偿", re.getDishId(), e);
+        }
         knowledgeAsyncService.deleteAfterCommit("REVIEW", reviewId);
         replyIds.forEach(id -> knowledgeAsyncService.deleteAfterCommit("REPLY", id));
         return Result.successMessage("删除成功");
@@ -223,6 +233,7 @@ public class ReviewServiceImpl implements ReviewService {
         });
         syncRedisAfterCommit(dishId);
         knowledgeAsyncService.syncReviewAfterCommit(result.get("reviewId"));
+        reviewAiAsyncService.analyzeAfterCommit(result.get("reviewId"));
         return Result.success(result);
     }
 

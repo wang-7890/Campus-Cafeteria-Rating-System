@@ -51,7 +51,7 @@ public interface ReviewMapper extends BaseMapper<Review> {
                                      @Param("offset") int offset, @Param("size") int size);
 
     @Update("UPDATE Review SET rating = #{rating}, content = #{content}, " +
-            "taste_rating = #{tasteRating}, portion_rating = #{portionRating}, value_rating = #{valueRating} " +
+            "taste_rating = #{tasteRating}, portion_rating = #{portionRating}, value_rating = #{valueRating}, updated_at = CURRENT_TIMESTAMP " +
             "WHERE id = #{reviewId}")
     int updateReview(@Param("reviewId") Long reviewId,
                      @Param("rating") Integer rating,
